@@ -341,10 +341,7 @@
                      (href ,next-post))
                 ,(t_ 'next-page))
               `(button (@ (class "btn disabled") (disabled "true"))
-                ,(t_ 'next-page))))
-    ,(if (equal? (post-ref post 'feed-only) "t")
-         '()
-         (comment-place (hexo-post-slug post)))))
+                ,(t_ 'next-page))))))
 
 (define (parse-read-more post)
   (let loop ((sxml (post-sxml post))
