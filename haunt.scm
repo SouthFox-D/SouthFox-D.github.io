@@ -68,7 +68,6 @@
    (tag-page)
    (tags->page)
    (search-page)
-   (guestbook-page)
    (static-directory "assets")
    (static-directory "_site" "/")))
 

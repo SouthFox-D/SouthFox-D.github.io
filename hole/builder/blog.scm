@@ -69,7 +69,7 @@
      (h1 ,(site-title site))
      ,body)))
 
-(define (ugly-default-post-template post)
+(define (ugly-default-post-template site post)
   `((h2 ,(post-ref post 'title))
     (h3 "by " ,(post-ref post 'author)
         " — " ,(date->string* (post-date post)))
@@ -114,7 +114,7 @@
   ((theme-layout theme) site title body #:post post))
 
 (define (render-post theme site post)
-  ((theme-post-template theme) post))
+  ((theme-post-template theme) site post))
 
 (define (render-collection theme site title posts prefix)
   ((theme-collection-template theme) site title posts prefix))
@@ -138,7 +138,7 @@ decorated by THEME, whose URLs start with PREFIX."
                                       (site-post-slug site post)
                                       "index.html"))
             (title (post-ref post 'title))
-            (body ((theme-post-template theme) post #:previous-post previous-post #:next-post next-post)))
+            (body ((theme-post-template theme) site post #:previous-post previous-post #:next-post next-post)))
         (serialized-artifact (make-file-name base-name)
                              (with-layout theme site title body
                                           #:post post)

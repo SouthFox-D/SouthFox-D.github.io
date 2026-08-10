@@ -648,6 +648,38 @@ header nav .burger {
     color: #999;
 }
 
+.comment-form { margin-bottom: 1.5rem; }
+.comment-item { margin-bottom: 1rem; padding-left: 0.8rem; border-left: var(--border-width) solid var(--border); }
+.comment-body { margin-top: 0.3rem; word-break: break-word; }
+.comment-children { margin-left: 1rem; margin-top: 0.5rem; }
+.likes-list, .reposts-list { margin-bottom: 0.5rem; }
+.webmentions-list { margin-top: 1rem; }
+
+.comment-date,
+.webmention-date { color: var(--text-light); }
+.no-comments { font-style: italic; }
+.comment-header, .webmention-date { font-size: 0.85em; }
+.comment-header { margin: 3px; }
+.webmention-send-title,
+.likes-label,
+.reposts-label,
+.webmentions-label { font-weight: bold; }
+
+.likes-list,
+.reposts-list,
+.webmentions-list { font-weight: bold; }
+
+.webmention-send-title { font-size: 0.9em; margin-bottom: 0.5rem; }
+.likes-label, .reposts-label { margin-right: 0.4rem; }
+.webmentions-label { display: block; margin-bottom: 0.5rem; }
+
+.interactions-section {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: var(--border-width) dashed var(--border);
+    font-size: 0.9em;
+}
+
 @font-face {
     font-family: "Zpix";
     -webkit-font-smoothing: none;
