@@ -135,6 +135,12 @@
         link.href
         #f)))
 
+(define (get-ap-alternate)
+  (let ((link (document.querySelector "link[type='application/activity+json']")))
+    (if (and link (string? link.href) (not (string=? link.href "")))
+        link.href
+        #f)))
+
 (define (send-webmention source-url target-url endpoint)
   (let ((params (new URLSearchParams))
         (options (Object)))
@@ -401,10 +407,14 @@
       ))))
 
 (define (build-comment-app slug)
-  (sxml->dom
-   `(div (@ (class "foxhole-comment-app"))
-      ,(build-comment-form slug)
-      (div (@ (id "comment-list")) "加载评论中..."))))
+  (let ((ap-alternate (get-ap-alternate)))
+    (sxml->dom
+     `(div (@ (class "foxhole-comment-app"))
+       ,(build-comment-form slug)
+       ,(if ap-alternate
+            `(blockquote ,(format "或通过在 activityPub 应用查找 ~a 进行互动" ap-alternate))
+            '())
+       (div (@ (id "comment-list")) "加载评论中...")))))
 
 (define (get-data-attr key)
   (let ((script-node (document.getElementById "foxhole-script")))
