@@ -310,10 +310,18 @@
                  (placeholder "写下评论...（支持 orgmode）") 
                  (required "true")))))
 
+(define (normalize-url url)
+  (if (and (string? url) (not (string=? url "")))
+      (if (or (url.startsWith "http://")
+              (url.startsWith "https://"))
+          url
+          (string-append "https://" url))
+      #f))
+
 (define (render-comment item slug)
   (let* ((comment-id item.id)
          (author (if (and item.author (string? item.author.name)) item.author.name "匿名"))
-         (site (if (and item.author (string? item.author.site)) item.author.site #f))
+         (site (normalize-url item.author.site))
          (created-at (if (string? item.created_at) item.created_at ""))
          (content (if (string? item.content) item.content ""))
          (source (if (string? item.source) item.source "web"))
@@ -321,34 +329,34 @@
          (can-reply? (not (string=? source "activitypub"))))
 
     `(div (@ (class "comment-item") (id ,(string-append "comment-" (format "~a" comment-id))))
-       (div (@ (class "comment-header"))
-            (strong ,(if (and site (string? site) (not (string=? site "")))
-                         `(a (@ (href ,site) (target "_blank") (rel "noopener noreferrer")) ,author)
-                         author))
-            " • "
-            (span (@ (class "comment-date")) ,created-at)
-            ,(if can-reply?
-                 `(button (@ (click
-                              ,(lambda (e)
-                                 (console.log *active-reply-id*)
-                                 (if (== (or *active-reply-id* -1)
-                                         (string->number comment-id))
-                                     (begin
-                                       (set! *active-reply-id* #f)
-                                       (update-reply-banner! ""))
-                                     (begin
-                                       (set! *active-reply-id* (string->number comment-id))
-                                       (update-reply-banner! author)
-                                       (focus-main-input!))))))
-                          "回复")
-                 ""))
-       (div (@ (class "comment-body"))
-            (raw-html ,content))
-       ,(if (or (null? children) (== children.length 0))
-            ""
-            `(div (@ (class "comment-children"))
-               ,@(map (lambda (child) (render-comment child slug))
-                      (vector->list children)))))))
+      (div (@ (class "comment-header"))
+           (strong ,(if (and site (string? site) (not (string=? site "")))
+                        `(a (@ (href ,site) (target "_blank") (rel "noopener noreferrer")) ,author)
+                        author))
+           " • "
+           (span (@ (class "comment-date")) ,created-at)
+           ,(if can-reply?
+                `(button (@ (click
+                             ,(lambda (e)
+                                (console.log *active-reply-id*)
+                                (if (== (or *active-reply-id* -1)
+                                        (string->number comment-id))
+                                    (begin
+                                      (set! *active-reply-id* #f)
+                                      (update-reply-banner! ""))
+                                    (begin
+                                      (set! *active-reply-id* (string->number comment-id))
+                                      (update-reply-banner! author)
+                                      (focus-main-input!))))))
+                  "回复")
+                ""))
+      (div (@ (class "comment-body"))
+           (raw-html ,content))
+      ,(if (or (null? children) (== children.length 0))
+           ""
+           `(div (@ (class "comment-children"))
+             ,@(map (lambda (child) (render-comment child slug))
+                    (vector->list children)))))))
 
 (define (render-user-badge user-item)
   (let* ((author (if (and user-item.author (string? user-item.author.name)) user-item.author.name ""))
