@@ -127,11 +127,40 @@
   (display "<?xml version=\"1.0\" encoding=\"utf-8\"?>" port)
   (sxml->xml sxml port))
 
-(define (date->string* date)
-  "Convert date to RFC-822 formatted string."
-  (date->string date "~a, ~d ~b ~Y ~H:~M:~S ~z"))
+(define (two-digit n)
+  (if (< n 10)
+      (string-append "0" (number->string n))
+      (number->string n)))
 
-(define* (post->item-entry site post #:key (blog-prefix ""))
+(define (timezone->offset timezone)
+  "Convert TIMEZONE, a numeric hour offset from UTC like 8 or -5.5,
+to seconds."
+  (inexact->exact (round (* timezone 3600))))
+
+(define (offset->string seconds)
+  "Return an RFC-822 numeric offset string like \"+0800\".  Always
+numeric, never \"Z\": Guile's ~z prints \"Z\" for zero offset, which
+is invalid RFC-822."
+  (let ((a (abs seconds)))
+    (string-append (if (negative? seconds) "-" "+")
+                   (two-digit (quotient a 3600))
+                   (two-digit (quotient (remainder a 3600) 60)))))
+
+(define* (date->string* date #:optional (timezone 0))
+  "Convert date to an RFC-822 formatted string rendered in TIMEZONE
+(numeric hour offset from UTC).
+
+Post dates are parsed from headers without an explicit time zone, so
+their zone offset is that of the build host.  Convert to a real UTC
+instant first, otherwise the output depends on the TZ of the machine
+running the build."
+  (let ((offset (timezone->offset timezone)))
+    (string-append
+     (date->string (time-utc->date (date->time-utc date) offset)
+                   "~a, ~d ~b ~Y ~H:~M:~S ")
+     (offset->string offset))))
+
+(define* (post->item-entry site post #:key (blog-prefix "") (timezone 0))
   "Convert POST into an Atom <entry> XML node."
   (let ((uri (uri->string
               (build-uri (site-scheme site)
@@ -143,7 +172,7 @@
     `(item
       (title ,(post-ref post 'title))
       (guid ,uri)
-      (pubDate ,(date->string* (post-date post)))
+      (pubDate ,(date->string* (post-date post) timezone))
       (link ,uri)
       (description ,(sxml->html-string (parse-read-more post)))
       ,@(map (lambda (tag)
@@ -166,7 +195,8 @@
                         (filter posts/reverse-chronological)
                         (last-updated (current-date))
                         (max-entries 20)
-                        (blog-prefix ""))
+                        (blog-prefix "")
+                        (timezone 0))
   "Return a builder procedure that renders a list of posts as an RSS
 feed.  All arguments are optional:
 
@@ -181,7 +211,10 @@ LAST-UPDATED: The feed last updated date.
 MAX-ENTRIES: The maximum number of posts to render in the feed.
 
 BLOG-PREFIX: The prefix for all post URLs, which is the combination of
-the blog's prefix and post prefix."
+the blog's prefix and post prefix.
+
+TIMEZONE: Numeric hour offset from UTC (e.g. 8 or -5) used when
+formatting dates."
   (lambda (site posts)
     (let ((uri (uri->string
                 (build-uri (site-scheme site)
@@ -194,7 +227,7 @@ the blog's prefix and post prefix."
                              (channel
                               (title ,(site-title site))
                               (description "一只普通狐狸的博客")
-                              (pubDate ,(date->string* last-updated))
+                              (pubDate ,(date->string* last-updated timezone))
                               (atom:link (@ (href ,uri) (rel "self") (type "application/rss+xml")))
                               (link ,(uri->string
                                           (build-uri
@@ -202,6 +235,7 @@ the blog's prefix and post prefix."
                                            #:host (site-domain site))))
                               (generator "https://dthompson.us/projects/haunt.html")
                               ,@(map (cut post->item-entry site <>
-                                          #:blog-prefix blog-prefix)
+                                          #:blog-prefix blog-prefix
+                                          #:timezone timezone)
                                      (take-up-to max-entries (filter posts)))))
                            sxml->xml*))))

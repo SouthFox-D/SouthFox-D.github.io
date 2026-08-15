@@ -79,8 +79,8 @@
          inject-expire-warning-section)
    (wrap-lang
     (blog/post->page #:theme (fox-theme)))
-   (hole/atom-feed)
-   (hole/rss-feed)))
+   (hole/atom-feed #:timezone 8)
+   (hole/rss-feed #:timezone 8)))
 
 (site #:title "狐狸反走矣"
       #:domain "blog.southfox.me"

@@ -134,11 +134,41 @@
   (display "<?xml version=\"1.0\" encoding=\"utf-8\"?>" port)
   (sxml->xml sxml port))
 
-(define (date->string* date)
-  "Convert date to RFC-3339 formatted string."
-  (date->string date "~Y-~m-~dT~H:~M:~SZ"))
+(define (two-digit n)
+  (if (< n 10)
+      (string-append "0" (number->string n))
+      (number->string n)))
 
-(define* (post->atom-entry site post #:key (blog-prefix ""))
+(define (timezone->offset timezone)
+  "Convert TIMEZONE, a numeric hour offset from UTC like 8 or -5.5,
+to seconds."
+  (inexact->exact (round (* timezone 3600))))
+
+(define (offset->string seconds)
+  "Return an RFC-3339 offset string like \"+08:00\", or \"Z\" for UTC."
+  (if (= seconds 0)
+      "Z"
+      (let ((a (abs seconds)))
+        (string-append (if (negative? seconds) "-" "+")
+                       (two-digit (quotient a 3600))
+                       ":"
+                       (two-digit (quotient (remainder a 3600) 60))))))
+
+(define* (date->string* date #:optional (timezone 0))
+  "Convert date to an RFC-3339 string rendered in TIMEZONE (numeric
+hour offset from UTC).
+
+Post dates are parsed from headers without an explicit time zone, so
+their zone offset is that of the build host.  Convert to a real UTC
+instant first; simply appending \"Z\" to the local wall-clock time
+would claim a wrong instant (e.g. 8 hours in the future for UTC+8)."
+  (let ((offset (timezone->offset timezone)))
+    (string-append
+     (date->string (time-utc->date (date->time-utc date) offset)
+                   "~Y-~m-~dT~H:~M:~S")
+     (offset->string offset))))
+
+(define* (post->atom-entry site post #:key (blog-prefix "") (timezone 0))
   "Convert POST into an Atom <entry> XML node."
   (let ((uri (uri->string
               (build-uri (site-scheme site)
@@ -154,7 +184,7 @@
        (name ,(post-ref post 'author))
        ,(let ((email (post-ref post 'email)))
           (if email `(email ,email) '())))
-      (updated ,(date->string* (post-date post)))
+      (updated ,(date->string* (post-date post) timezone))
       ,@(map (lambda (tag)
                `(category (@ (term ,(sxml->html-string tag)))))
              (or (post-ref post 'tags) '("untagged")))
@@ -178,7 +208,8 @@
                     (filter posts/reverse-chronological)
                     (last-updated (current-date))
                     (max-entries 20)
-                    (blog-prefix ""))
+                    (blog-prefix "")
+                    (timezone 0))
   "Return a builder procedure that renders a list of posts as an Atom
 feed.  All arguments are optional:
 
@@ -193,7 +224,10 @@ LAST-UPDATED: The feed last updated date.
 MAX-ENTRIES: The maximum number of posts to render in the feed.
 
 BLOG-PREFIX: The prefix for all post URLs, which is the combination of
-the blog's prefix and post prefix."
+the blog's prefix and post prefix.
+
+TIMEZONE: Numeric hour offset from UTC (e.g. 8 or -5) used when
+formatting dates."
   (lambda (site posts)
     (let ((uri (uri->string
                 (build-uri (site-scheme site)
@@ -204,7 +238,7 @@ the blog's prefix and post prefix."
                                   (title ,(site-title site))
                                   (id ,uri)
                                   (subtitle ,subtitle)
-                                  (updated ,(date->string* last-updated))
+                                  (updated ,(date->string* last-updated timezone))
                                   (link (@ (href ,uri) (rel "self")))
                                   (link (@ (href
                                             ,(uri->string
@@ -212,7 +246,8 @@ the blog's prefix and post prefix."
                                                (site-scheme site)
                                                #:host (site-domain site))))))
                                   ,@(map (cut post->atom-entry site <>
-                                              #:blog-prefix blog-prefix)
+                                              #:blog-prefix blog-prefix
+                                              #:timezone timezone)
                                          (take-up-to max-entries (filter posts))))
                            sxml->xml*))))
 
@@ -221,7 +256,8 @@ the blog's prefix and post prefix."
                             (filter posts/reverse-chronological)
                             (last-updated (current-date))
                             (max-entries 20)
-                            (blog-prefix ""))
+                            (blog-prefix "")
+                            (timezone 0))
   "Return a builder procedure that renders an atom feed for every tag
 used in a post.  All arguments are optional:
 
@@ -235,7 +271,10 @@ LAST-UPDATED: The feed last updated date.
 MAX-ENTRIES: The maximum number of posts to render in each feed.
 
 BLOG-PREFIX: The prefix for all post URLs, which is the combination of
-the blog's prefix and post prefix."
+the blog's prefix and post prefix.
+
+TIMEZONE: Numeric hour offset from UTC (e.g. 8 or -5) used when
+formatting dates."
   (lambda (site posts)
     (let ((tag-groups (posts/group-by-tag posts)))
       (map (match-lambda
@@ -245,6 +284,7 @@ the blog's prefix and post prefix."
                               #:filter filter
                               #:last-updated last-updated
                               #:max-entries max-entries
-                              #:blog-prefix blog-prefix)
+                              #:blog-prefix blog-prefix
+                              #:timezone timezone)
               site posts)))
            tag-groups))))
