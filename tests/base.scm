@@ -55,6 +55,33 @@
     (hole/org->sxml "#+begin_verse\n  indented line\n#+end_verse")
   '((p (@ (class "verse")) "  indented line")))
 
+(test-equal
+    (hole/org->sxml "#+begin_details\nhello\n#+end_details")
+  '((details (p "hello"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_details\n#+begin_summary\nsummary\n#+end_summary\nhello\n#+end_details")
+  '((details (summary "summary") (p "hello"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_details\n#+begin_summary\n*bold* text\n#+end_summary\nhello\n#+end_details")
+  '((details (summary (strong "bold") " text") (p "hello"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_details\nhello\n\nworld\n#+end_details")
+  '((details (p "hello") (p "world"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_details\n- 1\n- 2\n#+end_details")
+  '((details (ul (li "1") (li "2")))))
+
+(test-equal
+    (hole/org->sxml "#+begin_details\n#+begin_details\n#+begin_summary\ninner\n#+end_summary\nhello\n#+end_details\nworld\n#+end_details")
+  '((details (details (summary "inner") (p "hello")) (p "world"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_details\nhello\n#+end_details\n\nafter")
+  '((details (p "hello")) (p "after")))
 
 (test-equal
     (hole/org->sxml "[[https://foo/bar.jpg][foo]]")

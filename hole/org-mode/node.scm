@@ -45,6 +45,10 @@
             pre-node?
             make-verse-node
             verse-node?
+            make-details-node
+            details-node?
+            make-summary-node
+            summary-node?
             make-attr-node
             attr-node?
             make-caption-node
@@ -220,6 +224,18 @@
 ;; Node -> Boolean
 (define (verse-node? n)
   (node-type? n 'verse))
+
+(define (make-details-node data)
+  (make-node 'details data '()))
+
+(define (details-node? n)
+  (node-type? n 'details))
+
+(define (make-summary-node data)
+  (make-node 'summary data '()))
+
+(define (summary-node? n)
+  (node-type? n 'summary))
 
 (define (make-attr-node data)
   (make-node 'attr data '()))

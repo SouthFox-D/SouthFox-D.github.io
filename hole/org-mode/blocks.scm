@@ -36,6 +36,8 @@
 (define re-fenced-code (make-regexp "^ {0,3}(#\\+begin_src)([^`]*)$" regexp/icase))
 (define re-example-structure (make-regexp "^ {0,3}(#\\+begin_example)$" regexp/icase))
 (define re-verse (make-regexp "^ {0,3}(#\\+begin_verse)$" regexp/icase))
+(define re-details (make-regexp "^ {0,3}(#\\+begin_details)(.*)$" regexp/icase))
+(define re-summary (make-regexp "^ {0,3}(#\\+begin_summary)$" regexp/icase))
 (define re-shortcode (make-regexp "^,\\(.*\\)$"))
 (define re-bullet-list-marker (make-regexp "^ {0,3}([-+*])( +|$)"))
 (define re-ordered-list-marker (make-regexp "^ {0,3}([0-9]{1,9})([.)])( +|$)"))
@@ -92,6 +94,18 @@
 (define (verse-end? line)
   (regexp-exec (make-regexp "^ {0,3}(#\\+end_verse)$" regexp/icase) line))
 
+(define (details? line)
+  (regexp-exec re-details line))
+
+(define (details-end? line)
+  (regexp-exec (make-regexp "^ {0,3}(#\\+end_details)$" regexp/icase) line))
+
+(define (summary? line)
+  (regexp-exec re-summary line))
+
+(define (summary-end? line)
+  (regexp-exec (make-regexp "^ {0,3}(#\\+end_summary)$" regexp/icase) line))
+
 (define (shortcode? line)
   (regexp-exec re-shortcode line))
 
@@ -136,6 +150,8 @@
         ((caption-node? n) (parse-metadata-stack n l))
         ((pre-node? n) (parse-example-structure n l))
         ((verse-node? n) (parse-verse n l))
+        ((details-node? n) (parse-details n l))
+        ((summary-node? n) (parse-summary n l))
         ((list-node? n) (parse-list n l))
         ((paragraph-node? n) (parse-paragraph n l))))
 
@@ -217,9 +233,7 @@
                                    (remove-min-spaces l (pre-start n)))))))
 
 (define (verse-start n)
-  (node-get-data n 'verse-start))
-
-(define (parse-verse n l)
+  (node-get-data n 'verse-start))(define (parse-verse n l)
   (cond ((verse-end? l)
          (close-node n))
         ((no-children? n)
@@ -231,6 +245,26 @@
                                           (list (make-hardbreak-node)
                                                 new-line-text))))
            (make-node (node-type n) (node-data n) updated-children)))))
+
+(define (details-start n)
+  (node-get-data n 'details-start))
+
+;; an open details descendant (along the last-child chain) still
+;; consumes lines, so a #+end_details marker belongs to it first
+(define (open-details-descendant? n)
+  (and (not (no-children? n))
+       (node? (last-child n))
+       (open-descendant? (last-child n) 'details)))
+
+(define (parse-details n l)
+  (cond ((and (details-end? l)
+              (not (open-details-descendant? n)))
+         (close-node n))
+        (else (parse-container-block n l))))
+
+(define (parse-summary n l)
+  (cond ((summary-end? l) (close-node n))
+        (else (parse-container-block n l))))
 
 (define (list-type n)
   (node-get-data n 'type))
@@ -328,6 +362,8 @@
                             (not (fenced-code-node? new-child))
                             (not (pre-node? new-child))
                             (not (verse-node? new-child))
+                            (not (details-node? new-child))
+                            (not (summary-node? new-child))
                             (not (block-quote-node? new-child))
                             (not (heading-node? new-child)))
                        (add-child-node (replace-last-child n new-child)
@@ -347,6 +383,8 @@
         ((fenced-code? l)         => make-fenced-code)
         ((example-structure? l)   => make-pre)
         ((verse? l)               => make-verse)
+        ((details? l)             => make-details)
+        ((summary? l)             => make-summary)
         ((attr-keyword? l)        => make-attr)
         ((caption-keyword? l)     => make-caption)
         ((shortcode? l)           => make-shortcode)
@@ -393,26 +431,38 @@
    `((verse . ,(match:substring match 1))
      (verse-start . ,(match:start match 1)))))
 
+(define (make-details match)
+  (make-details-node
+   `((details . ,(match:substring match 1))
+     (details-start . ,(match:start match 1)))))
+
+(define (make-summary match)
+  (make-summary-node
+   `((summary . ,(match:substring match 1)))))
+
+(define (parse-attrs-string attr)
+  (let loop ((rest-str attr)
+             (result '()))
+    (let ((matchs (list-matches ":([a-zA-Z0-9_-]+)" rest-str)))
+      (cond ((null? matchs) result)
+            ((= (length matchs) 1)
+             (let ((key-str (match:substring (list-ref matchs 0) 1))
+                   (val-str (string-trim-both
+                             (substring rest-str (match:end (list-ref matchs 0))))))
+               (cons (list (string->symbol key-str) val-str) result)))
+            (else
+             (let ((key-str (match:substring (list-ref matchs 0) 1))
+                   (val-str (string-trim-both
+                             (substring rest-str
+                                        (match:end (list-ref matchs 0))
+                                        (match:start (list-ref matchs 1)))))
+                   (new-rest-str (substring rest-str (match:start (list-ref matchs 1)))))
+               (loop new-rest-str
+                     (cons (list (string->symbol key-str) val-str) result))))))))
+
 (define (make-attr match)
-  (define (parse-attrs attr)
-    (let loop ((rest-str attr)
-               (result '()))
-      (let ((matchs (list-matches ":([a-zA-Z0-9_-]+)" rest-str)))
-        (if (= (length matchs) 1)
-            (let ((key-str (match:substring (list-ref matchs 0) 1))
-                  (val-str (string-trim-both
-                            (substring rest-str (match:end (list-ref matchs 0))))))
-              (cons (list (string->symbol key-str) val-str) result))
-            (let ((key-str (match:substring (list-ref matchs 0) 1))
-                  (val-str (string-trim-both
-                            (substring rest-str
-                                       (match:end (list-ref matchs 0))
-                                       (match:start (list-ref matchs 1)))))
-                  (new-rest-str (substring rest-str (match:start (list-ref matchs 1)))))
-              (loop new-rest-str
-                    (cons (list (string->symbol key-str) val-str) result)))))))
   (make-attr-node
-   `((attrs . ,(parse-attrs
+   `((attrs . ,(parse-attrs-string
                 (unescape-string (string-trim-both (match:substring match 2))))))))
 
 (define (make-caption match)

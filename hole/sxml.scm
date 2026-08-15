@@ -48,6 +48,8 @@
         ((fenced-code-node? n) (fenced-code-node->sxml n))
         ((pre-node? n) (pre-node->sxml n))
         ((verse-node? n) (verse-node->sxml n))
+        ((details-node? n) (details-node->sxml n))
+        ((summary-node? n) (summary-node->sxml n))
         ((shortcode-node? n) (shortcode-node->sxml n))
         ((heading-node? n) (heading-node->sxml n))
         ((list-node? n) (list-node->sxml n))
@@ -110,6 +112,15 @@
                      ((and (pair? child) (eq? (car child) 'hardbreak)) '(br))
                      (else child)))
              (node-children n))))
+
+(define (details-node->sxml n)
+  `(details ,@(fold-nodes node->sxml (node-children n))))
+
+(define (summary-node->sxml n)
+  (let ((children (node-children n)))
+    (if (and (= (length children) 1) (paragraph-node? (car children)))
+        `(summary ,@(fold-nodes node->sxml (node-children (car children))))
+        `(summary ,@(fold-nodes node->sxml children)))))
 
 (define (mastodon-embed url)
   `(div
