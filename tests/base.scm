@@ -36,6 +36,18 @@
   "H1")
 
 (test-equal
+    (hole/org->sxml "#+begin_src scheme\n(+ 1 2)\n#+end_src")
+  '((pre (code (@ (class "language-scheme")) "(+ 1 2)"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_src\nplain\n#+end_src")
+  '((pre (code (@) "plain"))))
+
+(test-equal
+    (hole/org->sxml "#+bEgiN_src python\nx = 1\n#+enD_src")
+  '((pre (code (@ (class "language-python")) "x = 1"))))
+
+(test-equal
     (hole/org->sxml "#+begin_example\nhello\n#+end_example")
   '((pre "hello")))
 
@@ -54,6 +66,18 @@
 (test-equal
     (hole/org->sxml "#+begin_verse\n  indented line\n#+end_verse")
   '((p (@ (class "verse")) "  indented line")))
+
+(test-equal
+    (hole/org->sxml "#+begin_quote\nhello\n#+end_quote")
+  '((blockquote (p "hello"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_quote\nfirst\n\nsecond\n#+end_quote")
+  '((blockquote (p "first") (p "second"))))
+
+(test-equal
+    (hole/org->sxml "#+bEgiN_quote\nhello\n#+enD_quote")
+  '((blockquote (p "hello"))))
 
 (test-equal
     (hole/org->sxml "#+begin_details\nhello\n#+end_details")
@@ -82,6 +106,10 @@
 (test-equal
     (hole/org->sxml "#+begin_details\nhello\n#+end_details\n\nafter")
   '((details (p "hello")) (p "after")))
+
+(test-equal
+    (hole/org->sxml "#+ATTR_HTML: :open t\n#+begin_details\n#+begin_summary\nsummary\n#+end_summary\nhello\n#+end_details")
+  '((details (@ (open "t")) (summary "summary") (p "hello"))))
 
 (test-equal
     (hole/org->sxml "[[https://foo/bar.jpg][foo]]")

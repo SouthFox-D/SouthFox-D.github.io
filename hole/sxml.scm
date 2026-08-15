@@ -18,6 +18,7 @@
 (define-module (hole sxml)
   #:use-module (srfi srfi-1)
   #:use-module (sxml simple)
+  #:use-module (ice-9 match)
   #:use-module (hole org-mode node)
   #:use-module ((commonmark node) #:select (inline-html-node?))
   #:use-module (ice-9 string-fun)
@@ -40,16 +41,35 @@
       (fold (lambda (elem prev) (cons (node->sxml elem) prev)) '() (node-children d))
       (error "not a document node")))
 
+(define %node->sxml-handlers '())
+
+(define (register-node->sxml! type proc)
+  (set! %node->sxml-handlers
+        (cons (cons type proc) %node->sxml-handlers)))
+
+;; (listof (Symbol String)) SXML -> SXML
+(define (add-attributes attrs sxml)
+  (define (merge existing)
+    (append attrs
+            (filter (lambda (a) (not (assq (car a) attrs))) existing)))
+  (match sxml
+    ((tag ('@ existing ...) body ...)
+     `(,tag (@ ,@(merge existing)) ,@body))
+    ((tag body ...)
+     `(,tag (@ ,@attrs) ,@body))
+    (_ sxml)))
+
+;; Node -> SXML
+(define (registered-node->sxml n)
+  (let ((sxml ((cdr (assq (node-type n) %node->sxml-handlers)) n))
+        (attrs (assq-ref (node-data n) 'attrs)))
+    (if attrs (add-attributes attrs sxml) sxml)))
+
 (define (node->sxml n)
-  (cond ((thematic-break-node? n) (thematic-break-node->sxml n))
+  (cond ((assq (node-type n) %node->sxml-handlers) => (lambda (_) (registered-node->sxml n)))
+        ((thematic-break-node? n) (thematic-break-node->sxml n))
         ((paragraph-node? n) (paragraph-node->sxml n))
-        ((block-quote-node? n) (block-quote-node->sxml n))
         ((code-block-node? n) (code-block-node->sxml n))
-        ((fenced-code-node? n) (fenced-code-node->sxml n))
-        ((pre-node? n) (pre-node->sxml n))
-        ((verse-node? n) (verse-node->sxml n))
-        ((details-node? n) (details-node->sxml n))
-        ((summary-node? n) (summary-node->sxml n))
         ((shortcode-node? n) (shortcode-node->sxml n))
         ((heading-node? n) (heading-node->sxml n))
         ((list-node? n) (list-node->sxml n))
@@ -99,7 +119,7 @@
 (define (code-block-node->sxml n)
   `(pre (code ,@(node-children n))))
 
-(define (fenced-code-node->sxml n)
+(define (src-node->sxml n)
   `(pre (code ,(infostring (assq-ref (node-data n) 'info-string)),@(node-children n))))
 
 (define (pre-node->sxml n)
@@ -121,6 +141,14 @@
     (if (and (= (length children) 1) (paragraph-node? (car children)))
         `(summary ,@(fold-nodes node->sxml (node-children (car children))))
         `(summary ,@(fold-nodes node->sxml children)))))
+
+(register-node->sxml! 'block-quote block-quote-node->sxml)
+(register-node->sxml! 'src src-node->sxml)
+(register-node->sxml! 'fenced-code src-node->sxml)
+(register-node->sxml! 'pre pre-node->sxml)
+(register-node->sxml! 'verse verse-node->sxml)
+(register-node->sxml! 'details details-node->sxml)
+(register-node->sxml! 'summary summary-node->sxml)
 
 (define (mastodon-embed url)
   `(div

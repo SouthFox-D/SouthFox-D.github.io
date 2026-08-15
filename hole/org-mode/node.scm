@@ -39,8 +39,8 @@
             block-quote-node?
             make-code-block-node
             code-block-node?
-            make-fenced-code-node
-            fenced-code-node?
+            make-src-node
+            src-node?
             make-pre-node
             pre-node?
             make-verse-node
@@ -95,7 +95,7 @@
 ;; - 'paragraph
 ;; - 'block-quote
 ;; - 'code-block
-;; - 'fenced-code
+;; - 'src
 ;; - 'attr-keyword
 ;; - 'list
 ;; - 'item
@@ -181,10 +181,8 @@
 ;; A block quote node represents a block quote in a commonmark document
 ;; which contains other nodes as children
 ;; Node -> Node
-(define (make-block-quote-node node)
-  (make-node 'block-quote #f  (if (or (not node) (blank-node? node))
-                                 '()
-                                 (list node))))
+(define (make-block-quote-node data)
+  (make-node 'block-quote data '()))
 
 ;; Node -> Boolean
 (define (block-quote-node? n)
@@ -200,16 +198,16 @@
 (define (code-block-node? n)
   (node-type? n 'code-block))
 
-;; Fenced code node
-;; represents a fenced code block which contains a fence type
-;; and info-string
+;; Src code node
+;; represents a #+begin_src block which contains an info-string
+;; (language name) and raw code as a single joined text child
 ;; Data -> Node
-(define (make-fenced-code-node data)
-  (make-node 'fenced-code data '()))
+(define (make-src-node data)
+  (make-node 'src data '()))
 
 ;; Node -> Boolean
-(define (fenced-code-node? n)
-  (node-type? n 'fenced-code))
+(define (src-node? n)
+  (node-type? n 'src))
 
 (define (make-pre-node data)
   (make-node 'pre data '()))

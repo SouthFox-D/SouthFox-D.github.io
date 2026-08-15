@@ -26,18 +26,32 @@
   #:export (org-mode/parse-blocks))
 
 
+(define %structure-blocks '())
+
+(define (register-structure-block! type begin? end? maker parser)
+  (set! %structure-blocks
+        (cons (list type begin? end? maker parser) %structure-blocks)))
+
+(define (structure-block-type? type)
+  (any (lambda (b) (eq? (car b) type)) %structure-blocks))
+
+(define (structure-block-parser-for type)
+  (any (lambda (b) (and (eq? (car b) type) (list-ref b 4)))
+       %structure-blocks))
+
+(define (structure-block? l)
+  (let loop ((bs %structure-blocks))
+    (if (null? bs)
+        #f
+        (let ((m ((list-ref (car bs) 1) l)))
+          (if m ((list-ref (car bs) 3) m) (loop (cdr bs)))))))
+
 (define re-thematic-break (make-regexp "^ {0,3}((\\* *){3,}|(_ *){3,}|(- *){3,}) *$"))
-(define re-block-quote (make-regexp "^ {0,3}(#\\+begin_quote)$" regexp/icase))
 (define re-atx-heading (make-regexp "^ {0,3}(\\*{1,6})( .*)?$"))
 (define re-atx-heading-end (make-regexp "^(.* )?\\*+ *$"))
 (define re-indented-code-block (make-regexp "^    "))
 (define re-setext-heading (make-regexp "^ {0,3}(=+|-+) *$"))
 (define re-empty-line (make-regexp "^ *$"))
-(define re-fenced-code (make-regexp "^ {0,3}(#\\+begin_src)([^`]*)$" regexp/icase))
-(define re-example-structure (make-regexp "^ {0,3}(#\\+begin_example)$" regexp/icase))
-(define re-verse (make-regexp "^ {0,3}(#\\+begin_verse)$" regexp/icase))
-(define re-details (make-regexp "^ {0,3}(#\\+begin_details)(.*)$" regexp/icase))
-(define re-summary (make-regexp "^ {0,3}(#\\+begin_summary)$" regexp/icase))
 (define re-shortcode (make-regexp "^,\\(.*\\)$"))
 (define re-bullet-list-marker (make-regexp "^ {0,3}([-+*])( +|$)"))
 (define re-ordered-list-marker (make-regexp "^ {0,3}([0-9]{1,9})([.)])( +|$)"))
@@ -51,12 +65,6 @@
 (define re-attr-keyword (make-regexp "^ {0,3}(#\\+ATTR_HTML:) ([^`]*)$" regexp/icase))
 (define re-caption-keyword (make-regexp "^ {0,3}(#\\+CAPTION:) ([^`]*)$" regexp/icase))
 
-
-(define (block-quote? l)
-  (regexp-exec re-block-quote l))
-
-(define (block-quote-end? l)
-  (regexp-exec (make-regexp "^ {0,3}(#\\+end_quote)$" regexp/icase) l))
 
 (define (atx-heading? l)
   (regexp-exec re-atx-heading l))
@@ -76,36 +84,6 @@
 (define (setext-heading? line)
   (regexp-exec re-setext-heading line))
 
-(define (fenced-code? line)
-  (regexp-exec re-fenced-code line))
-
-(define (fenced-code-end? line)
-  (regexp-exec (make-regexp "^ {0,3}(#\\+end_src)$" regexp/icase) line))
-
-(define (example-structure? line)
-  (regexp-exec re-example-structure line))
-
-(define (example-structure-end? line)
-  (regexp-exec (make-regexp "^ {0,3}(#\\+end_example)$" regexp/icase) line))
-
-(define (verse? line)
-  (regexp-exec re-verse line))
-
-(define (verse-end? line)
-  (regexp-exec (make-regexp "^ {0,3}(#\\+end_verse)$" regexp/icase) line))
-
-(define (details? line)
-  (regexp-exec re-details line))
-
-(define (details-end? line)
-  (regexp-exec (make-regexp "^ {0,3}(#\\+end_details)$" regexp/icase) line))
-
-(define (summary? line)
-  (regexp-exec re-summary line))
-
-(define (summary-end? line)
-  (regexp-exec (make-regexp "^ {0,3}(#\\+end_summary)$" regexp/icase) line))
-
 (define (shortcode? line)
   (regexp-exec re-shortcode line))
 
@@ -123,6 +101,97 @@
 
 (define (caption-keyword? line)
   (regexp-exec re-caption-keyword line))
+
+(define (leaf-handler end? start-key join)
+  (lambda (n l)
+    (cond ((end? l) (close-node n))
+          ((no-children? n)
+           (add-child-node n (remove-min-spaces l (node-get-data n start-key))))
+          (else
+           (let ((result (join (last-child n)
+                               (remove-min-spaces l (node-get-data n start-key)))))
+             (if (list? result)
+                 (make-node (node-type n)
+                            (node-data n)
+                            (append result (rest-children n)))
+                 (replace-last-child n result)))))))
+
+(define (join-text old new) (string-append old "\n" new))
+(define (append-line old new) (append (if (string? old) (list old) old)
+                                      (list (make-hardbreak-node) new)))
+
+(define (container-handler end? guard)
+  (lambda (n l)
+    (cond ((and (end? l) (or (not guard) (not (guard n))))
+           (close-node n))
+          (else (parse-container-block n l)))))
+
+(define-syntax define-structure-block
+  (lambda (x)
+    (define (lookup-keyword opts key default)
+      (let ((tail (memq key opts)))
+        (if tail (cadr tail) default)))
+    (define (denote x)
+      (if (and (pair? x) (eq? (car x) 'quote))
+          (cadr x)
+          x))
+    ;; Node -> Boolean
+    ;; interceptor for nestable container blocks: #t when a descendant
+    ;; of the same type is still open, so an end line must be left to it
+    (define (open-descendant-of-type? type)
+      (lambda (n)
+        (and (not (no-children? n))
+             (node? (last-child n))
+             (open-descendant? (last-child n) type))))
+    (syntax-case x ()
+      ((_ name . opts)
+       (let* ((name-sym (syntax->datum #'name))
+              (opts-datum (syntax->datum #'opts))
+              (keyword (lookup-keyword opts-datum '#:keyword
+                                       (symbol->string name-sym)))
+              (node-type (denote (lookup-keyword opts-datum '#:node-type name-sym)))
+              (content (denote (lookup-keyword opts-datum '#:content 'container)))
+              (begin-capture (lookup-keyword opts-datum '#:begin-capture ""))
+              (nestable? (denote (lookup-keyword opts-datum '#:nestable? #f)))
+              (end-interceptor (or (and nestable?
+                                        (open-descendant-of-type? node-type))
+                                   (denote (lookup-keyword opts-datum '#:end-interceptor #f))))
+              (capture-data (lookup-keyword opts-datum '#:capture-data '()))
+              (node-maker (symbol-append 'make- node-type '-node))
+              (start-key (symbol-append node-type '-start))
+              (data-expr
+               (cons 'list
+                     (append
+                      (if (eq? content 'container)
+                          '()
+                          (list `(cons ',start-key (match:start match 1))))
+                      (map (lambda (e)
+                             `(cons ',(car e) ,(cadr e)))
+                           capture-data))))
+              (handler-expr
+               (cond ((eq? content 'container)
+                      `(container-handler end? ,end-interceptor))
+                     ((eq? content 'joined-text)
+                      `(leaf-handler end? ',start-key join-text))
+                     ((eq? content 'raw-lines)
+                      `(leaf-handler end? ',start-key append-line))
+                     (else (error "unknown content type" content)))))
+         (datum->syntax
+          #'name
+          `(let* ((re (make-regexp
+                       ,(string-append "^ {0,3}(#\\+begin_" keyword ")" begin-capture "$")
+                       regexp/icase))
+                  (end-re (make-regexp
+                           ,(string-append "^ {0,3}(#\\+end_" keyword ")$")
+                           regexp/icase))
+                  (end? (lambda (l) (regexp-exec end-re l))))
+             (register-structure-block!
+              ',node-type
+              (lambda (l) (regexp-exec re l))
+              end?
+              (lambda (match)
+                (,node-maker ,data-expr))
+              ,handler-expr))))))))
 
 ;; Port -> Document
 ;; parses commonmark by blocks and creates a document containing blocks
@@ -143,17 +212,13 @@
 (define (parse-open-block n l)
   (cond ((node-closed? n) n)
         ((document-node? n) (parse-container-block n l))
-        ((block-quote-node? n) (parse-block-quote n l))
         ((code-block-node? n) (parse-code-block n l))
-        ((fenced-code-node? n) (parse-fenced-code n l))
         ((attr-node? n) (parse-metadata-stack n l))
         ((caption-node? n) (parse-metadata-stack n l))
-        ((pre-node? n) (parse-example-structure n l))
-        ((verse-node? n) (parse-verse n l))
-        ((details-node? n) (parse-details n l))
-        ((summary-node? n) (parse-summary n l))
         ((list-node? n) (parse-list n l))
-        ((paragraph-node? n) (parse-paragraph n l))))
+        ((paragraph-node? n) (parse-paragraph n l))
+        ((structure-block-parser-for (node-type n)) => (cut <> n l))
+        (else (error "unknown open block:" (node-type n)))))
 
 (define (parse-metadata-stack n l)
   (cond ((empty-line? l) (close-node n))
@@ -161,23 +226,15 @@
          (make-attr-node
           `(,(car (node-data n))
             ,(car (node-data (parse-line l))))))
+        ((structure-block? l)
+         => (lambda (block)
+              (make-node (node-type block)
+                         (append (node-data block) (node-data n))
+                         (node-children block))))
         (else (make-node 'attr
                          (node-data n)
                          (list
                           (make-text-node (string-trim l)))))))
-
-(define (quote-start n)
-  (node-get-data n 'quote-start))
-
-(define (parse-block-quote n l)
-  (cond ((block-quote-end? l)
-         (close-node n))
-        ((no-children? n)
-         (add-child-node n (make-paragraph l)) )
-        ((and (empty-line? l))
-         (add-child-node n (make-paragraph l)))
-        (else
-         (replace-last-child n (parse-paragraph (last-child n) l)))))
 
 (define (parse-code-block n l)
   (cond ((code-block? l) => (lambda (rest-line)
@@ -203,68 +260,6 @@
     (if space-end
         (substring l (min n space-end))
         (substring l (min n (string-length l))))))
-
-(define (fence-start n)
-  (node-get-data n 'fence-start))
-
-(define (parse-fenced-code n l)
-  (cond ((fenced-code-end? l)
-         (close-node n))
-        ((no-children? n)
-         (add-child-node n (remove-min-spaces l (fence-start n))))
-        (else (replace-last-child n
-                                  (string-append (last-child n)
-                                                 "\n"
-                                                 (remove-min-spaces l (fence-start n)))))))
-
-
-(define (pre-start n)
-  (node-get-data n 'pre-start))
-
-(define (parse-example-structure n l)
-  (cond ((example-structure-end? l)
-         (close-node n))
-        ((no-children? n)
-         (add-child-node n (remove-min-spaces l (pre-start n))))
-        (else (replace-last-child n
-                                  (string-append
-                                   (last-child n)
-                                   "\n"
-                                   (remove-min-spaces l (pre-start n)))))))
-
-(define (verse-start n)
-  (node-get-data n 'verse-start))(define (parse-verse n l)
-  (cond ((verse-end? l)
-         (close-node n))
-        ((no-children? n)
-         (add-child-node n (remove-min-spaces l (verse-start n))))
-        (else
-         (let* ((current-children (node-children n))
-                (new-line-text (remove-min-spaces l (verse-start n)))
-                (updated-children (append current-children
-                                          (list (make-hardbreak-node)
-                                                new-line-text))))
-           (make-node (node-type n) (node-data n) updated-children)))))
-
-(define (details-start n)
-  (node-get-data n 'details-start))
-
-;; an open details descendant (along the last-child chain) still
-;; consumes lines, so a #+end_details marker belongs to it first
-(define (open-details-descendant? n)
-  (and (not (no-children? n))
-       (node? (last-child n))
-       (open-descendant? (last-child n) 'details)))
-
-(define (parse-details n l)
-  (cond ((and (details-end? l)
-              (not (open-details-descendant? n)))
-         (close-node n))
-        (else (parse-container-block n l))))
-
-(define (parse-summary n l)
-  (cond ((summary-end? l) (close-node n))
-        (else (parse-container-block n l))))
 
 (define (list-type n)
   (node-get-data n 'type))
@@ -322,7 +317,7 @@
           ((and (empty-line? l) (blank-node? (last-child n)))
            (close-node (remove-last-child n)))
           ((empty-line? l)
-           (cond ((open-descendant? n 'fenced-code)
+           (cond ((open-descendant? n 'src)
                   (parse-container-block n l))
                  ((list-node? (last-child n))
                   (let ((container (parse-container-block n l)))
@@ -359,16 +354,34 @@
         (else (let ((new-child (parse-open-block (last-child n) l)))
                 (cond ((and (not (empty-line? l))
                             (node-closed? new-child)
-                            (not (fenced-code-node? new-child))
-                            (not (pre-node? new-child))
-                            (not (verse-node? new-child))
-                            (not (details-node? new-child))
-                            (not (summary-node? new-child))
-                            (not (block-quote-node? new-child))
+                            (not (structure-block-type? (node-type new-child)))
                             (not (heading-node? new-child)))
                        (add-child-node (replace-last-child n new-child)
                                        (parse-line l)))
                       (else (replace-last-child n new-child)))))))
+
+(define-structure-block src
+  #:content joined-text
+  #:begin-capture "([^`]*)"
+  #:capture-data ((info-string (unescape-string (string-trim-both (match:substring match 2))))))
+
+(define-structure-block example
+  #:node-type 'pre
+  #:content joined-text)
+
+(define-structure-block verse
+  #:content raw-lines)
+
+(define-structure-block details
+  #:content container
+  #:nestable? #t)
+
+(define-structure-block summary
+  #:content container)
+
+(define-structure-block quote
+  #:node-type 'block-quote
+  #:content container)
 
 (define (heading-level s)
   (string-length s))
@@ -377,14 +390,9 @@
 (define (parse-line l)
   (cond ((empty-line? l)             (make-blank-node))
         ((thematic-break? l)         (make-thematic-break))
-        ((block-quote? l)         => make-block-quote)
+        ((structure-block? l))
         ((atx-heading? l)         => make-atx-heading)
         ((code-block? l)          => make-code-block)
-        ((fenced-code? l)         => make-fenced-code)
-        ((example-structure? l)   => make-pre)
-        ((verse? l)               => make-verse)
-        ((details? l)             => make-details)
-        ((summary? l)             => make-summary)
         ((attr-keyword? l)        => make-attr)
         ((caption-keyword? l)     => make-caption)
         ((shortcode? l)           => make-shortcode)
@@ -395,16 +403,6 @@
 (define (make-thematic-break)
   (make-thematic-break-node))
 
-(define (make-block-quote-node data)
-  (make-node 'block-quote data '()))
-
-(define (make-block-quote match)
-  (make-block-quote-node
-   ;; (make-parameter (match:substring match 1))
-   `((paragraph . ,(match:substring match 1))
-     (quote-start . ,(match:start match 1)))
-   ))
-
 (define (make-atx-heading match)
   (let* ((text (or (match:substring match 2) ""))
          (end (atx-heading-end? text)))
@@ -414,31 +412,6 @@
 
 (define (make-code-block match)
   (make-code-block-node (match:suffix match)))
-
-(define (make-fenced-code match)
-  (make-fenced-code-node
-   `((fence . ,(match:substring match 1))
-     (fence-start . ,(match:start match 1))
-     (info-string . ,(unescape-string (string-trim-both (match:substring match 2)))))))
-
-(define (make-pre match)
-  (make-pre-node
-   `((pre . ,(match:substring match 1))
-     (pre-start . ,(match:start match 1)))))
-
-(define (make-verse match)
-  (make-verse-node
-   `((verse . ,(match:substring match 1))
-     (verse-start . ,(match:start match 1)))))
-
-(define (make-details match)
-  (make-details-node
-   `((details . ,(match:substring match 1))
-     (details-start . ,(match:start match 1)))))
-
-(define (make-summary match)
-  (make-summary-node
-   `((summary . ,(match:substring match 1)))))
 
 (define (parse-attrs-string attr)
   (let loop ((rest-str attr)
