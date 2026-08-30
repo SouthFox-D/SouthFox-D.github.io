@@ -21,6 +21,7 @@
     --border: #898ea4;
     --accent: #0d47a1;
     --accent-hover: #1266e2;
+    --accent-visited: #5c6bc0;
     --accent-text: var(--bg);
     --code: #d81b60;
     --preformatted: #444;
@@ -38,6 +39,7 @@
         --text-light: #ababab;
         --accent: #ffb300;
         --accent-hover: #ffe099;
+        --accent-visited: #bcaaa4;
         --accent-text: var(--bg);
         --code: #f06292;
         --preformatted: #ccc;
@@ -183,9 +185,12 @@ h3 {
 }
 
 /* Format links & buttons */
-a,
-a:visited {
+a {
     color: var(--accent);
+}
+
+.content a:visited {
+    color: var(--accent-visited, #7882a4);
 }
 
 a:hover {
@@ -693,18 +698,20 @@ header nav .burger {
 
 [data-font='plain'] {
     --main-font: var(--sans-font);
-    --code-font: var(--mono-font);,
+    --code-font: var(--mono-font);
 }
 
 [data-font='zpix'] {
     --main-font: Zpix, var(--sans-font);
-    --code-font: Zpix, var(--mono-font);,
+    --code-font: Zpix, var(--mono-font);
 }
 
 /* 386 Style */
 [data-theme='386'] {
     --bg: #000084;
     --text: #bbb;
+    --accent: #ffff99;
+    --accent-visited: #a8a860;
 
     & .nav {
         background: #000;
@@ -713,7 +720,7 @@ header nav .burger {
     & .nav,
     & .container,
     & .footer,
-    &.title code {
+    & .title code {
         text-rendering: optimizelegibility;
         color: #bbb;
     }
@@ -737,18 +744,8 @@ header nav .burger {
     }
 
     & a {
-        color: #ffff99;
+        color: var(--accent);
         text-underline-offset: 5px;
-    }
-
-    & a:visited {
-        color: #a8a860;
-    }
-
-    & a:focus,
-    & a:hover,
-    & a:active {
-        background: #a50;
     }
 
     & .title,
@@ -842,10 +839,13 @@ header nav .burger {
     }
 }
 
+/* Frutiger Aero Theme */
 [data-theme='frutiger-aero'] {
     --accent-bg: #e6e9ef;
     --text: #212121;
     --text-light: #585858;
+    --accent: #1976d2;
+    --accent-visited: #6783a0;
 
     & body {
         background: url("/assets/img/asadal_stock_214.webp"),
@@ -863,7 +863,7 @@ header nav .burger {
 
     & .container {
         border-radius: 10px;
-        utline: solid 1px #000000;
+        outline: solid 1px #000000;
         box-shadow: 0px 3px 10px #000000, inset 0px 0px 0px 1px #fcfcfc;
         background: rgba(240, 239, 242, 70%);
         padding: 5px;
@@ -904,5 +904,4 @@ header nav .burger {
         -webkit-backdrop-filter: blur(5px) saturate(1.5);
         box-shadow: 0 0 0 1px #ffffff50, 0 0 0 2px #00000050;
     }
-
 }
