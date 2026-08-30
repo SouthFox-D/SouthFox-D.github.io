@@ -20,7 +20,7 @@
 
 - [[https://codeberg.org/ap-next/ap-next][ap-next/ap-next: ActivityPub Next - Codeberg.org]]: 推荐，更实用的 activityPub 开发指导
 - [[https://codeberg.org/fediverse/fep][fediverse/fep: Fediverse Enhancement Proposals - Codeberg.org]]
-- [[socialhub.activitypub.rocks/pub/guide-for-new-activitypub-implementers][Guide for new ActivityPub implementers - SocialHub]]
+- [[https://socialhub.activitypub.rocks/pub/guide-for-new-activitypub-implementers][Guide for new ActivityPub implementers - SocialHub]]
 
 ** 资源标识
 因为是自己写的，所以可以设定资源的建立方式，这里为了不在 CJK 文字上栽跟头就选择将域名和文章 slug 做次哈希成资源标识了，
