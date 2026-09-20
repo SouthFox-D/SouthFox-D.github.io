@@ -420,7 +420,7 @@
      `(div (@ (class "foxhole-comment-app"))
        ,(build-comment-form slug)
        ,(if ap-alternate
-            `(blockquote ,(format "或通过在 activityPub 应用查找 ~a 进行互动" ap-alternate))
+            `(blockquote ,(format "或通过在 ActivityPub 应用上查找 ~a 进行互动" ap-alternate))
             '())
        (div (@ (id "comment-list")) "加载评论中...")))))
 
