@@ -16,7 +16,7 @@
 (define-public pagefind-bin
   (package
    (name "pagefind-bin")
-   (version "1.5.0")
+   (version "1.5.2")
    (source (origin
             (method url-fetch)
             (uri (string-append
@@ -31,9 +31,9 @@
             (sha256
              (base32
               (cond ((target-aarch64?)
-                     "0mxj11lvw5srxndp1kkk1vm4hxf6ppj3brzz2g4vwz4wx17s38nj")
+                     "17gi5xqzzpqnsz5164bwg7mlf2vcsa6a58nf29i000vczcvpyriz")
                     ((target-x86-64?)
-                     "1wljsl2r7prx4i8vwml92s4x3zjj9wk4akv5j28a1ygxbkb38csk")
+                     "0f0djm526v6nny4747znl6pqfzqnacp9qb6g2sca9rsng293bcdf")
                     (else ""))))))
    (build-system copy-build-system)
    (arguments
