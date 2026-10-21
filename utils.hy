@@ -8,6 +8,8 @@
 (import getopt)
 (import re)
 (import random)
+(import unittest)
+(import tempfile)
 (import subprocess)
 (import itertools)
 (import datetime [datetime timezone])
@@ -221,42 +223,127 @@
 (setv new-parser (subparsers.add_parser "new"))
 (new-parser.add_argument "file_id" :help "The ID (filename) of the new post")
 
+(setv test-parser (subparsers.add_parser "test"
+                  :help "Run internal unit tests and exit"))
+
 (setv args (parser.parse_args))
 
 (defn run-cmd [cmd [check True] [print? True]]
   (when print? (print "Run cmd: " cmd))
   (subprocess.run cmd :check check))
 
-(let [post-files (get-post-files)]
-  (when args.deploy_type
-    (subset-font-file post-files)
-    (run-cmd ["pyftsubset" "Zpix.ttf" "--text-file=strdb.txt"])
-    (run-cmd ["fonttools" "ttLib.woff2" "compress" "-o" "Zpix.woff2" "Zpix.subset.ttf"])
-    (run-cmd ["mv" "Zpix.woff2" "assets/fonts/Zpix.woff2"])
-    (run-cmd ["mv" "Zpix.subset.ttf" "assets/fonts/Zpix.ttf"])
-    (run-cmd ["haunt" "build"])
-    (run-cmd ["pagefind_extended" "--site" "site"])
-    (cond (= args.deploy_type "pi")
-          (do
-            (run-cmd ["rm" "-rf" "/var/www/blog/"])
-            (run-cmd ["mv" "site/" "/var/www/blog/"]))
-          (= args.deploy_type "ci")
-          (do
-            (os.chdir "site")
-            (let [BLOG_DEPLOY_TOKEN (get os.environ "BLOG_DEPLOY_TOKEN")
-                  xxx (get os.environ "BLOG_AP_TOKEN")]
-              (run-cmd ["git" "init"])
-              (run-cmd ["git" "config" "--global" "user.name" "SouthFox"])
-              (run-cmd ["git" "config" "--global" "user.email" "master@southfox.me"])
-              (run-cmd ["git" "add" "--all" "."])
-              (run-cmd ["git" "commit" "-m" "Fox CI deploy"])
-              (run-cmd ["git" "branch" "-M" "master"])
-              (run-cmd ["git" "push" "--quiet" "--force"
-                        f"https://{BLOG_DEPLOY_TOKEN}@github.com/SouthFox-D/SouthFox-D.github.io.git"
-                        "master"]
-                       :print? False))
-            (os.chdir "..")
-            (link-latest-post))))
-  (when args.backup
-    (os.makedirs "newimg" :exist_ok True)
-    (backup-ipfs-img post-files)))
+(defclass ParseOrgFileTest [unittest.TestCase]
+  (defn parse-str [self text]
+    (with [td (tempfile.TemporaryDirectory)]
+      (let [path (os.path.join td "t.org")]
+        (with [f (open path "w" :encoding "utf-8")]
+          (f.write text))
+        (parse-org-file path))))
+
+  (defn test-full-front-matter [self]
+    (let [r (self.parse-str "#+title: 测试文章
+#+author: SouthFox
+#+date: 2025-12-19 14:18:20
+#+slug: test-post
+#+feed_only: t
+#+draft: t
+")]
+      (self.assertEqual (get r :title) "测试文章")
+      (self.assertEqual (get r :date) "2025-12-19 14:18:20")
+      (self.assertEqual (get r :slug) "test-post")
+      (self.assertTrue (get r :feed-only))
+      (self.assertTrue (get r :draft))))
+
+  (defn test-uppercase-keys [self]
+    (let [r (self.parse-str "#+TITLE: Hello
+#+DATE: 2025-01-01
+#+DRAFT: T
+")]
+      (self.assertEqual (get r :title) "Hello")
+      (self.assertEqual (get r :date) "2025-01-01")
+      (self.assertTrue (get r :draft))))
+
+  (defn test-mixed-case-keys [self]
+    (let [r (self.parse-str "#+Title: Mixed
+#+Draft:
+")]
+      (self.assertEqual (get r :title) "Mixed")
+      (self.assertFalse (get r :draft))))
+
+  (defn test-bool-nonempty-value-is-truthy [self]
+    (let [r (self.parse-str "#+draft: false
+")]
+      (self.assertTrue (get r :draft))))
+
+  (defn test-unknown-keywords-keep-parsing [self]
+    (let [r (self.parse-str "#+author: SouthFox
+#+tags: Lisp:翻译
+#+title: Later
+")]
+      (self.assertEqual (get r :title) "Later")
+      (self.assertIsNone (get r :date))))
+
+  (defn test-blank-line-ends-front-matter [self]
+    (let [r (self.parse-str "#+title: First
+
+#+title: Second
+")]
+      (self.assertEqual (get r :title) "First")))
+
+  (defn test-keyword-without-colon [self]
+    (let [r (self.parse-str "#+OPTIONS
+#+title: T
+")]
+      (self.assertEqual (get r :title) "T")))
+
+  (defn test-plain-text [self]
+    (let [r (self.parse-str "just text")]
+      (self.assertIsNone (get r :title))
+      (self.assertFalse (get r :draft)))))
+
+(defclass PathSlugTest [unittest.TestCase]
+  (defn test-org-post-path [self]
+    (self.assertEqual (path->slug "posts/2025/09/hello-haunt.org")
+                      "/2025/09/hello-haunt/"))
+
+  (defn test-top-level-org [self]
+    (self.assertEqual (path->slug "posts/foo.org") "/foo/")))
+
+(cond
+  (= args.command "test")
+  (unittest.main :argv ["utils.hy"])
+
+  True
+  (let [post-files (get-post-files)]
+    (when args.deploy_type
+      (subset-font-file post-files)
+      (run-cmd ["pyftsubset" "Zpix.ttf" "--text-file=strdb.txt"])
+      (run-cmd ["fonttools" "ttLib.woff2" "compress" "-o" "Zpix.woff2" "Zpix.subset.ttf"])
+      (run-cmd ["mv" "Zpix.woff2" "assets/fonts/Zpix.woff2"])
+      (run-cmd ["mv" "Zpix.subset.ttf" "assets/fonts/Zpix.ttf"])
+      (run-cmd ["haunt" "build"])
+      (run-cmd ["pagefind_extended" "--site" "site"])
+      (cond (= args.deploy_type "pi")
+            (do
+              (run-cmd ["rm" "-rf" "/var/www/blog/"])
+              (run-cmd ["mv" "site/" "/var/www/blog/"]))
+            (= args.deploy_type "ci")
+            (do
+              (os.chdir "site")
+              (let [BLOG_DEPLOY_TOKEN (get os.environ "BLOG_DEPLOY_TOKEN")
+                    xxx (get os.environ "BLOG_AP_TOKEN")]
+                (run-cmd ["git" "init"])
+                (run-cmd ["git" "config" "--global" "user.name" "SouthFox"])
+                (run-cmd ["git" "config" "--global" "user.email" "master@southfox.me"])
+                (run-cmd ["git" "add" "--all" "."])
+                (run-cmd ["git" "commit" "-m" "Fox CI deploy"])
+                (run-cmd ["git" "branch" "-M" "master"])
+                (run-cmd ["git" "push" "--quiet" "--force"
+                          f"https://{BLOG_DEPLOY_TOKEN}@github.com/SouthFox-D/SouthFox-D.github.io.git"
+                          "master"]
+                         :print? False))
+              (os.chdir "..")
+              (link-latest-post))))
+    (when args.backup
+      (os.makedirs "newimg" :exist_ok True)
+      (backup-ipfs-img post-files))))
