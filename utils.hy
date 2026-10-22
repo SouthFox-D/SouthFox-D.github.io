@@ -100,54 +100,33 @@
         no-ext
         (+ "/" no-ext))))
 
+(setv fm-fields
+      {"#+title:"     [:title None False]
+       "#+date:"      [:date None False]
+       "#+slug:"      [:slug None False]
+       "#+feed_only:" [:feed-only False True]
+       "#+draft:"     [:draft False True]})
+
 (defn parse-org-file [path]
-  (setv result {:title None
-                :path path
-                :date None
-                :feed-only False
-                :draft False
-                :slug None})
-  (with [f (open path "r" :encoding "utf-8")]
-    (setv lines (.readlines f))
-    (setv in-front-matter True)
-    (setv content-lines [])
-    (for [line lines]
-      (setv stripped (.strip line))
-      (when in-front-matter
-        (cond
-          (.startswith stripped "#+title:")
-          (setv (get result :title) (.strip (.replace stripped "#+title:" "" 1)))
-          (.startswith stripped "#+TITLE:")
-          (setv (get result :title) (.strip (.replace stripped "#+TITLE:" "" 1)))
-          (.startswith stripped "#+date:")
-          (setv (get result :date) (.strip (.replace stripped "#+date:" "" 1)))
-          (.startswith stripped "#+DATE:")
-          (setv (get result :date) (.strip (.replace stripped "#+DATE:" "" 1)))
-          (.startswith stripped "#+slug:")
-          (setv (get result :slug) (.strip (.replace stripped "#+slug:" "" 1)))
-          (.startswith stripped "#+SLUG:")
-          (setv (get result :slug) (.strip (.replace stripped "#+SLUG:" "" 1)))
-          (.startswith stripped "#+feed_only:")
-          (setv (get result :feed-only)
-                (in "t" (.lower (.strip (.replace stripped "#+feed_only:" "" 1)))))
-          (.startswith stripped "#+FEED_ONLY:")
-          (setv (get result :feed-only)
-                (in "t" (.lower (.strip (.replace stripped "#+FEED_ONLY:" "" 1)))))
-          (.startswith stripped "#+draft:")
-          (setv (get result :draft)
-                (in "t" (.lower (.strip (.replace stripped "#+draft:" "" 1)))))
-          (.startswith stripped "#+DRAFT:")
-          (setv (get result :draft)
-                (in "t" (.lower (.strip (.replace stripped "#+DRAFT:" "" 1)))))
-          (.startswith stripped "#+")
-          None
-          True
-          (do
-            (setv in-front-matter False)
-            (.append content-lines line))))
-      (when (not in-front-matter)
-        (.append content-lines line))))
-  result)
+  (let [result (| {:path path}
+                  (dfor [key default _] (.values fm-fields) key default))]
+    (with [f (open path "r" :encoding "utf-8")]
+      (let [in-front-matter True]
+        (for [line f]
+          (when in-front-matter
+            (setv stripped (.strip line))
+            (let [[head sep tail] (.partition stripped ":")]
+              (if (and (.startswith stripped "#+") sep)
+                  (let [spec (.get fm-fields (.lower (+ head ":")))]
+                    (when spec
+                      (let [[key default bool?] spec]
+                        (setv (get result key)
+                              (if bool?
+                                  (bool (.strip tail))
+                                  (.strip tail))))))
+                  (when (not (.startswith stripped "#+"))
+                    (setv in-front-matter False))))))))
+    result))
 
 (defn get-org-files []
   (setv files [])
