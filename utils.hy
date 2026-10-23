@@ -152,6 +152,25 @@
         (sorted parsed :key (fn [x] (or (get x :date) "")) :reverse True))
   (get sorted-posts 0))
 
+(defn post-summary [path]
+  "Plain-text summary of an org post: paragraphs before the ,(read-more)
+  shortcode, or the first paragraph if there is no such marker."
+  (let [paras []
+        more? False]
+    (with [f (open path "r" :encoding "utf-8")]
+      (for [line f]
+        (setv stripped (.strip line))
+        (when (.startswith stripped "#+")
+          (continue))
+        (when (= stripped ",(read-more)")
+          (setv more? True)
+          (break))
+        (when stripped
+          (.append paras stripped))))
+    (if more?
+        (.join "\n" paras)
+        (or (get paras 0) ""))))
+
 (defn link-latest-post []
   (let [post (get-latest-org-post)
         domain "blog.southfox.me"
@@ -172,7 +191,7 @@
           payload {"domain" domain
                    "slug" slug
                    "title" (get post :title)
-                   "content" ""
+                   "summary" (post-summary (get post :path))
                    "url" url}
           response (requests.post
                      f"{gateway}/api/site/resource/{rid}"
@@ -287,6 +306,34 @@
 
   (defn test-top-level-org [self]
     (self.assertEqual (path->slug "posts/foo.org") "/foo/")))
+
+(defclass PostSummaryTest [unittest.TestCase]
+  (defn test-with-read-more [self]
+    (with [td (tempfile.TemporaryDirectory)]
+      (let [path (os.path.join td "t.org")]
+        (with [f (open path "w" :encoding "utf-8")]
+          (f.write "#+title: T
+#+date: 2025-12-19 14:18:20
+
+第一段。
+
+第二段。
+
+,(read-more)
+
+全文"))
+        (self.assertEqual (post-summary path) "第一段。\n第二段。"))))
+
+  (defn test-without-read-more [self]
+    (with [td (tempfile.TemporaryDirectory)]
+      (let [path (os.path.join td "t.org")]
+        (with [f (open path "w" :encoding "utf-8")]
+          (f.write "#+title: T
+
+第一段。
+
+第二段。"))
+        (self.assertEqual (post-summary path) "第一段。")))))
 
 (cond
   (= args.command "test")
