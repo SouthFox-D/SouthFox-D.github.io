@@ -484,6 +484,13 @@ header nav .burger {
     display: none;
 }
 
+@media screen and (min-width: 35em) {
+  .align-left {
+    float: left;
+    margin-right: 1.5em;
+  }
+}
+
 @media all and (max-width: 60em) {
     header nav .burger {
         display: inline-block;
