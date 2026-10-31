@@ -8,6 +8,7 @@
              (hole reader)
              (hole site)
              (hole i18n)
+             (hole builder assets)
              (hole builder atom)
              (hole builder blog)
              (hole builder rss)
@@ -68,7 +69,7 @@
    (tag-page)
    (tags->page)
    (search-page)
-   (static-directory "assets")
+   (rendered-directory "assets")
    (static-directory "_site" "/")))
 
 (define (post-builders)
