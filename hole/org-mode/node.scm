@@ -341,12 +341,13 @@
   (node-type? node 'emphasis))
 
 ;; Link node
-(define* (make-link-node nodes destination descirpt #:key id is-sup? is-image?)
+(define* (make-link-node nodes destination descirpt #:key id is-sup? is-image? footnote-definition?)
   (make-node 'link `((destination . ,destination)
                      (descirpt . ,descirpt)
                      (id . ,id)
                      (is-sup? . ,is-sup?)
-                     (is-image? . ,is-image?))
+                     (is-image? . ,is-image?)
+                     (footnote-definition? . ,footnote-definition?))
              nodes))
 
 (define (link-node? node)

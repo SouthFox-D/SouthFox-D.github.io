@@ -159,6 +159,18 @@
     (".content a:visited" (color (var --accent-visited "#7882a4")))
     (a:hover (text-decoration none))
     (a.external_link::after (content "\"\\2197\" / \"\"") (font-size 0.8em))
+    (.footnote
+     (display flex)
+     (align-items baseline)
+     (gap 0.75rem))
+    (".footnote .footnote-number"
+     (display block)
+     (flex 0 0 2rem)
+     (text-align right)
+     (padding 0.5rem)
+     (margin -0.5rem))
+    (".footnote .footnote-content" (flex 1))
+    (".footnote .footnote-content p" (margin 0))
     ("abbr[title]"
      (cursor help)
      (text-decoration-line underline)

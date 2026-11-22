@@ -102,10 +102,16 @@
   '(hr))
 
 (define (paragraph-node->sxml n)
-  (if (assq-ref (node-data (last-child n)) 'is-image?)
-      ;; figure workaround
-      `(,@(fold-nodes node->sxml (node-children n)))
-      `(p ,@(fold-nodes node->sxml (node-children n)))))
+  (cond ((assq-ref (node-data (last-child n)) 'is-image?)
+         ;; figure workaround
+         `(,@(fold-nodes node->sxml (node-children n))))
+        ((assq-ref (node-data (last (node-children n))) 'footnote-definition?)
+         `(div (@ (class "footnote"))
+               ,(node->sxml (last (node-children n)))
+               (div (@ (class "footnote-content"))
+                    (p ,@(fold-nodes node->sxml
+                                     (reverse (cdr (reverse (node-children n)))))))))
+        (else `(p ,@(fold-nodes node->sxml (node-children n))))))
 
 (define (text-node->sxml n)
   (last-child n))
@@ -251,16 +257,21 @@
                         (list (list 'class "external_link")) '())))
          (caption-text (assq-ref (node-data node) 'caption-text))
          (children (fold-nodes node->sxml (node-children node))))
-    (if is-sup?
-        `(sup (a (@ ,@attrs (aria-label ,(string-append "脚注" id))) ,@children))
-        (if is-image?
-            (if (or descirpt caption-text)
-                `(figure (img (@ (src ,dest) (alt "") ,@attrs))
-                  (figcaption (span ,@(if caption-text
-                                          (fold-nodes node->sxml (node-children caption-text))
-                                          children))))
-                `(img (@ (src ,dest) ,@attrs)))
-            `(a (@ ,@attrs) ,@children)))))
+    (cond ((assq-ref (node-data node) 'footnote-definition?)
+           `(a (@ ,@attrs
+                  (class "footnote-number")
+                  (aria-label ,(string-append "脚注" id)))
+               ,@children))
+          (is-sup?
+           `(sup (a (@ ,@attrs (aria-label ,(string-append "脚注" id))) ,@children)))
+          (is-image?
+           (if (or descirpt caption-text)
+               `(figure (img (@ (src ,dest) (alt "") ,@attrs))
+                 (figcaption (span ,@(if caption-text
+                                         (fold-nodes node->sxml (node-children caption-text))
+                                         children))))
+               `(img (@ (src ,dest) ,@attrs))))
+          (else `(a (@ ,@attrs) ,@children)))))
 
 (define (image-node->sxml node)
   (let ((dest (destination node))

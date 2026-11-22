@@ -144,5 +144,12 @@
                     (class "external_link")))
      (figcaption (span "caption")))))
 
+(test-equal
+    (hole/org->sxml "[fn:1] footnote")
+  '((div (@ (class "footnote"))
+         (a (@ (href "#1r") (id "1") (class "footnote-number")
+               (aria-label "脚注1")) "1")
+         (div (@ (class "footnote-content"))
+              (p " footnote")))))
 
 (test-end "sxml-test")

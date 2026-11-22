@@ -260,18 +260,20 @@
                          (let* ((link-content (text-substring
                                                text
                                                (match:end start-footnotes-ticks 0)
-                                               (match:start end-footnotes-ticks 0))))
+                                               (match:start end-footnotes-ticks 0)))
+                                (definition? (= 0 (text-position text))))
                            (values (match:end end-footnotes-ticks 0)
                                    (make-link-node
                                     (list (make-text-node link-content))
-                                    (if (= 0 (text-position text))
+                                    (if definition?
                                         (string-append "#" link-content "r")
                                         (string-append "#" link-content))
                                     #f
-                                    #:id (if (= 0 (text-position text))
+                                    #:id (if definition?
                                              link-content
                                              (string-append link-content "r"))
-                                    #:is-sup? #t)))))))))
+                                    #:is-sup? #t
+                                    #:footnote-definition? definition?)))))))))
         (begin
           (let loop ((end-ticks (end-org-link? (text-move text (match:end start-ticks 0)))))
             (cond ((not end-ticks)
