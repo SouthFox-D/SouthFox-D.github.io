@@ -1,6 +1,7 @@
 (define-module (hole site)
   #:use-module (hole sxml)
   #:use-module (hole i18n)
+  #:use-module (hole reader)
   #:use-module (haunt post)
   #:use-module (haunt site)
   #:use-module (haunt utils)
@@ -22,7 +23,8 @@
             inject-expire-warning-section
             reverse-chronological-posts
             post-public-id
-            ))
+            site*
+            site-macros))
 
 (define ascii-alnum-chars
   (string->char-set
@@ -183,3 +185,46 @@
                   (builder final-site final-posts))
                 builders))))
 
+(define (strip-keyword-pair args key)
+  (let loop ((args args) (acc '()))
+    (cond ((null? args) (reverse acc))
+          ((eq? (car args) key) (loop (cddr args) acc))
+          (else (loop (cdr args) (cons (car args) acc))))))
+
+(define (keyword-arg-value args key)
+  (let loop ((args args) (value #f))
+    (cond ((null? args) value)
+          ((and (eq? (car args) key) (pair? (cdr args)))
+           (loop (cddr args) (cadr args)))
+          (else (loop (cdr args) value)))))
+
+(define (replace-keyword-value args key new-value)
+  (let loop ((args args) (acc '()) (found? #f))
+    (cond ((null? args)
+           (reverse (if found? acc (cons new-value (cons key acc)))))
+          ((eq? (car args) key)
+           (loop (cddr args) (cons new-value (cons key acc)) #t))
+          (else (loop (cdr args) (cons (car args) acc) found?)))))
+
+(define (rewrite-org-reader reader macros)
+  (if (eq? reader fox-org-mode-reader)
+      (make-org-reader #:macros macros)
+      reader))
+
+(define (rewrite-readers args macros)
+  (let ((readers (keyword-arg-value args '#:readers)))
+    (replace-keyword-value
+     args '#:readers
+     (if readers
+         (map (lambda (reader) (rewrite-org-reader reader macros)) readers)
+         (list fox-commonmark-reader (make-org-reader #:macros macros))))))
+
+(define* (site* #:key (macros '()) #:allow-other-keys #:rest args)
+  (let ((s (apply site (rewrite-readers (strip-keyword-pair args '#:macros) macros))))
+    (hashq-set! %site-macros s macros)
+    s))
+
+(define %site-macros (make-weak-key-hash-table))
+
+(define (site-macros site)
+  (hashq-ref %site-macros site '()))

@@ -87,6 +87,10 @@
   (cond
    ((string? node) (list node))
    ((text-node? node) (node-children node))
+   ;; export snippets are raw markup for specific backends, they carry
+   ;; no plain text meaning (keep them out of heading anchors, alt
+   ;; texts, ...)
+   ((export-snippet-node? node) '())
    (else (fold-text node))))
 
 (define (fold-text node)
@@ -148,6 +152,11 @@
         `(summary ,@(fold-nodes node->sxml (node-children (car children))))
         `(summary ,@(fold-nodes node->sxml children)))))
 
+(define (export-snippet-node->sxml n)
+  (if (string=? (assq-ref (node-data n) 'backend) "html")
+      (list 'raw (assq-ref (node-data n) 'value))
+      '()))
+
 (register-node->sxml! 'block-quote block-quote-node->sxml)
 (register-node->sxml! 'src src-node->sxml)
 (register-node->sxml! 'fenced-code src-node->sxml)
@@ -155,6 +164,7 @@
 (register-node->sxml! 'verse verse-node->sxml)
 (register-node->sxml! 'details details-node->sxml)
 (register-node->sxml! 'summary summary-node->sxml)
+(register-node->sxml! 'export-snippet export-snippet-node->sxml)
 
 (define (mastodon-embed url)
   `(div
@@ -294,7 +304,16 @@
     ((6) 'h6)))
 
 (define (fold-nodes f ns)
-  (fold (lambda (elem prev) (cons (f elem) prev)) '() ns))
+  ;; skip '() results: an export snippet for a non-html backend
+  ;; produces no SXML and must be omitted in every container (headings,
+  ;; list items, paragraphs, ...), not just plain paragraphs
+  (fold (lambda (elem prev)
+          (let ((sxml (f elem)))
+            (if (null? sxml)
+                prev
+                (cons sxml prev))))
+        '()
+        ns))
 
 (define (sxml-attribute-ref key node)
   (let ((attrs (cadr node)))

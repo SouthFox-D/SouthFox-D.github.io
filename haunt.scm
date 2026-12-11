@@ -83,13 +83,14 @@
    (hole/atom-feed #:timezone 8)
    (hole/rss-feed #:timezone 8)))
 
-(site #:title "狐狸反走矣"
-      #:domain "blog.southfox.me"
-      #:default-metadata
-      '((author . "SouthFox")
-        (email  . "master@southfox.me")
-        (lang   . "zh-CN"))
-      #:posts-directory "posts"
-      #:readers (list fox-commonmark-reader fox-org-mode-reader)
-      #:builders (list (site-builders) (post-builders))
-      #:make-slug hexo-post-slug)
+(site* #:title "狐狸反走矣"
+       #:domain "blog.southfox.me"
+       #:default-metadata
+       '((author . "SouthFox")
+         (email  . "master@southfox.me")
+         (lang   . "zh-CN"))
+       #:posts-directory "posts"
+       #:macros '((ruby . "@@html:<ruby>$1<rt>$2</rt></ruby>@@"))
+       #:readers (list fox-commonmark-reader fox-org-mode-reader)
+       #:builders (list (site-builders) (post-builders))
+       #:make-slug hexo-post-slug)

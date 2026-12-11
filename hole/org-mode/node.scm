@@ -77,6 +77,8 @@
             link-node?
             make-image-node
             image-node?
+            make-export-snippet-node
+            export-snippet-node?
             child-closed?
             close-node
             last-child
@@ -359,6 +361,17 @@
 
 (define (image-node? node)
   (node-type? node 'image))
+
+;; Export snippet node
+;; an Org export snippet, `@@backend:value@@', for example
+;; `@@html:<b>text</b>@@'
+;; String String -> Node
+(define (make-export-snippet-node backend value)
+  (make-node 'export-snippet `((backend . ,backend)
+                               (value . ,value)) '()))
+
+(define (export-snippet-node? node)
+  (node-type? node 'export-snippet))
 
 (define (child-closed? n)
   (node-closed? (last-child n)))

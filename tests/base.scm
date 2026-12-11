@@ -1,6 +1,7 @@
 (define-module (tests base)
   #:use-module (hole reader)
   #:use-module (hole sxml)
+  #:use-module ((hole html) #:select (sxml->html-string))
   #:use-module (srfi srfi-64))
 
 
@@ -151,5 +152,171 @@
                (aria-label "脚注1")) "1")
          (div (@ (class "footnote-content"))
               (p " footnote")))))
+
+;;;
+;;; Export snippets: @@backend:value@@
+;;;
+
+(test-equal
+    (hole/org->sxml "pre @@html:<ruby>好<rt>hǎo</rt></ruby>@@ post")
+  '((p "pre " (raw "<ruby>好<rt>hǎo</rt></ruby>") " post")))
+
+(test-equal
+    (sxml->html-string (hole/org->sxml "a & <b> @@html:<i>x</i>@@ c"))
+  "<p>a &amp; &lt;b&gt; <i>x</i> c</p>")
+
+(test-equal (hole/org->sxml "@@latex:foo@@") '((p)))
+(test-equal
+    (hole/org->sxml "@@html:visible@@ @@latex:hidden@@")
+  '((p (raw "visible") " ")))
+
+(test-equal
+    (hole/org->sxml "@@html:<b>*strong* /em/ [[link]]</b>@@")
+  '((p (raw "<b>*strong* /em/ [[link]]</b>"))))
+
+(test-equal
+    (hole/org->sxml "@@html:<b>{{{macro}}}</b>@@")
+  '((p (raw "<b>{{{macro}}}</b>"))))
+
+(test-equal
+    (sxml->html-string (hole/org->sxml "@@html:<b>"))
+  "<p>@@html:&lt;b&gt;</p>")
+(test-equal
+    (sxml->html-string (hole/org->sxml "@@html@@ tail"))
+  "<p>@@html@@ tail</p>")
+(test-equal (hole/org->sxml "end @@") '((p "end " "@" "@")))
+(test-equal (hole/org->sxml "@@ *em* @@") '((p "@" "@" " " (strong "em") " " "@" "@")))
+(test-equal (hole/org->sxml "@@html: tail") '((p "@" "@" "html: tail")))
+
+(test-equal
+    (hole/org->sxml "* H @@html:<i>i</i>@@")
+  '((h1 (@ (id "H")) "H " (raw "<i>i</i>"))))
+
+(test-equal (hole/org->sxml "@@html:x@@tail") '((p (raw "x") "tail")))
+(test-equal (hole/org->sxml "@ x @@html:y@@") '((p "@" " x " (raw "y"))))
+
+(test-equal (hole/org->sxml "@@html:a@b@@") '((p (raw "a@b"))))
+(test-equal (hole/org->sxml "@@html:a\\@b@@") '((p (raw "a@b"))))
+(test-equal (hole/org->sxml "@@html:@@") '((p (raw ""))))
+(test-equal (hole/org->sxml "@@html:a@@@") '((p (raw "a") "@")))
+(test-equal (hole/org->sxml "@@html:a@@@@") '((p (raw "a") "@" "@")))
+
+(test-equal
+    (sxml->html-string (hole/org->sxml "@@ html:x@@"))
+  "<p>@@ html:x@@</p>")
+
+(test-equal (hole/org->sxml "* H @@latex:x@@") '((h1 (@ (id "H")) "H ")))
+(test-equal (hole/org->sxml "- a @@latex:x@@") '((ul (li "a "))))
+(test-equal (hole/org->sxml "- a @@html:<b>b</b>@@")
+  '((ul (li "a " (raw "<b>b</b>")))))
+
+(test-equal (hole/org->sxml "*a @@latex:x@@*") '((p (strong "a @@latex:x@@"))))
+
+
+
+;;;
+;;; Site-level Org macros: `{{{name}}}' / `{{{name(args)}}}'
+;;;
+
+(define %rb-macros
+  '((rb . "@@html:<ruby>$1<rt>$2</rt></ruby>@@")))
+
+(test-equal
+    (hole/org->sxml "{{{rb(好,hǎo)}}}" #:macros %rb-macros)
+  '((p (raw "<ruby>好<rt>hǎo</rt></ruby>"))))
+
+(test-equal
+    (hole/org->sxml "今天天气真{{{rb(好,hǎo)}}}。" #:macros %rb-macros)
+  '((p "今天天气真" (raw "<ruby>好<rt>hǎo</rt></ruby>") "。")))
+
+(test-equal
+    (hole/org->sxml "x {{{b}}} y" #:macros '((b . "*bold*")))
+  '((p "x " (strong "bold") " y")))
+
+(test-equal
+    (hole/org->sxml "{{{RB(x)}}}" #:macros '((rb . "@@html:<b>$1</b>@@")))
+  '((p (raw "<b>x</b>"))))
+(test-equal
+    (hole/org->sxml "{{{rb(x)}}}" #:macros '(("RB" . "@@html:<b>$1</b>@@")))
+  '((p (raw "<b>x</b>"))))
+
+(test-equal
+    (sxml->html-string
+     (hole/org->sxml "{{{t(a,b)}}} [{{{t}}}]" #:macros '((t . "[$1][$2][$3]"))))
+  "<p>[a][b][] [[][][]]</p>")
+
+(test-equal
+    (hole/org->sxml "{{{e(x\\,y)}}}" #:macros '((e . "<$1>")))
+  '((p "<x,y>")))
+(test-equal
+    (sxml->html-string
+     (hole/org->sxml "{{{p( a  b , c )}}}" #:macros '((p . "[$1][$2]"))))
+  "<p>[a b][c]</p>")
+;; recursion through the inline parser
+(test-equal
+    (sxml->html-string
+     (hole/org->sxml "{{{a}}}" #:macros '((a . "A{{{b}}}") (b . "B"))))
+  "<p>AB</p>")
+
+(test-assert "undefined macro errors"
+  (catch #t
+    (lambda () (hole/org->sxml "{{{nope}}}") #f)
+    (lambda args #t)))
+(test-assert "undefined macro error names the macro"
+  (catch #t
+    (lambda () (hole/org->sxml "{{{nope}}}") #f)
+    (lambda (key . args)
+      (let ((message (apply format #f "~a ~a" (cdr args))))
+        (string-contains message "nope")))))
+
+(test-assert "direct circular macro errors"
+  (catch #t
+    (lambda () (hole/org->sxml "{{{a}}}" #:macros '((a . "A{{{a}}}"))) #f)
+    (lambda args #t)))
+(test-assert "indirect circular macro errors"
+  (catch #t
+    (lambda () (hole/org->sxml "{{{a}}}" #:macros '((a . "{{{b}}}") (b . "{{{a}}}"))) #f)
+    (lambda args #t)))
+
+(test-equal
+    (sxml->html-string (hole/org->sxml "{{{a}}} {{{a}}}" #:macros '((a . "A"))))
+  "<p>A A</p>")
+
+(test-equal
+    (sxml->html-string
+     (hole/org->sxml "{{{1abc}}} {{{foo bar}}} {{{o}}}ok" #:macros '((o . "O"))))
+  "<p>{{{1abc}}} {{{foo bar}}} Ook</p>")
+(test-equal
+    (sxml->html-string (hole/org->sxml "{{{rb(}}}" #:macros %rb-macros))
+  "<p>{{{rb(}}}</p>")
+(test-equal
+    (sxml->html-string (hole/org->sxml "a { b } c" #:macros '((b . "X"))))
+  "<p>a { b } c</p>")
+(test-equal
+    (hole/org->sxml "=x {{{a}}}=" #:macros '((a . "X")))
+  '((p (code "x {{{a}}}"))))
+(test-equal
+    (hole/org->sxml "{{{c}}}" #:macros '((c . "=x {{{a}}}=") (a . "X")))
+  '((p (code "x {{{a}}}"))))
+
+(test-equal
+    (hole/org->sxml "#+begin_src scheme\n{{{a}}}\n#+end_src" #:macros '((a . "X")))
+  '((pre (code (@ (class "language-scheme")) "{{{a}}}"))))
+(test-equal
+    (hole/org->sxml "#+begin_example\n{{{a}}}\n#+end_example" #:macros '((a . "X")))
+  '((pre "{{{a}}}")))
+
+(test-equal
+    (hole/org->sxml "@@html:{{{a}}}@@" #:macros '((a . "X")))
+  '((p (raw "{{{a}}}"))))
+
+(test-equal
+    (sxml->html-string (hole/org->sxml "* H {{{a}}}" #:macros '((a . "X"))))
+  "<h1 id=\"HX\">H X</h1>")
+
+(test-equal
+    (sxml->html-string (hole/org->sxml "- item {{{a}}}" #:macros '((a . "X"))))
+  "<ul><li>item X</li></ul>")
+
 
 (test-end "sxml-test")

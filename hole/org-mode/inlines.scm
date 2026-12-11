@@ -24,6 +24,7 @@
   #:use-module (srfi srfi-11)
   #:use-module (srfi srfi-26)
   #:use-module (commonmark common)
+  #:use-module (hole org-mode macro)
   #:use-module (hole org-mode node)
   #:export (org-mode/parse-inlines))
 
@@ -36,7 +37,7 @@
 (define re-start-org-footnotes-link (make-regexp "^\\[fn\\:+"))
 (define re-end-org-footnotes-link (make-regexp "\\]+"))
 
-(define re-main (make-regexp "^[^=*_\\\n[&/+]+"))
+(define re-main (make-regexp "^[^=*_\\\n[&/+@{]+"))
 
 (define (start-ticks? text)
   (regexp-exec re-start-ticks (text-value text) (text-position text)))
@@ -169,14 +170,18 @@
         (const #f))))
 
 ;; Node -> Node
-;; parses the inline text of paragraphs and heading nodes
-(define (org-mode/parse-inlines node)
-  (let ((ref-proc (make-reference-lookup node)))
+;; parses the inline text of paragraphs and heading nodes; MACRO-TABLE
+;; is the site-level Org macro alist (see (hole org-mode macro)) used to
+;; expand `{{{name(args)}}}' references during inline parsing.
+(define* (org-mode/parse-inlines node #:key (macro-table '()))
+  (let ((ref-proc (make-reference-lookup node))
+        (macro-ctx (make-macro-context macro-table)))
     (define (parse-inner node)
       (cond ((not (node? node)) node)
-            ((or (paragraph-node? node) (heading-node? node)) (parse-inline node ref-proc))
+            ((or (paragraph-node? node) (heading-node? node))
+             (parse-inline node ref-proc macro-ctx))
             ((attr-node? node)
-             (let* ((attr-node (parse-inline node (make-reference-lookup node)))
+             (let* ((attr-node (parse-inline node (make-reference-lookup node) macro-ctx))
                     (caption-attr (assoc-ref (node-data attr-node) 'caption-text)))
                (if caption-attr
                    (make-node (node-type (last-child attr-node))
@@ -186,7 +191,8 @@
                                        'caption-text
                                        (parse-inline
                                         (make-paragraph-node caption-attr)
-                                        (make-reference-lookup (make-paragraph-node caption-attr)))))
+                                        (make-reference-lookup (make-paragraph-node caption-attr))
+                                        macro-ctx)))
                               (list (last-child (last-child attr-node))))
                    (make-node (node-type (last-child attr-node))
                               (append (node-data (last-child attr-node))
@@ -216,32 +222,32 @@
         (cons (make-text-node new-str) (cdr nodes))
         (cdr nodes))))
 
-(define (parse-newline text nodes delim-stack ref-proc)
+(define (parse-newline text nodes delim-stack ref-proc macro-ctx)
   (let ((new-text (text-advance-skip (text-advance text 1) #\space)))
     (if (and (not (null? nodes)) (text-node? (car nodes)) (blank-trailing-space? (car nodes)))
-        (parse-char new-text
+        (parse-loop new-text
                     (cons (if (blank-trailing-space? (car nodes) 2)
                               (make-hardbreak-node)
                               (make-softbreak-node))
                           (remove-trailing-space nodes))
-                    delim-stack ref-proc)
-        (parse-char new-text
+                    delim-stack ref-proc macro-ctx)
+        (parse-loop new-text
                     (cons (make-softbreak-node) nodes)
-                    delim-stack ref-proc))))
+                    delim-stack ref-proc macro-ctx))))
 
-(define (parse-backslash text nodes delim-stack ref-proc)
+(define (parse-backslash text nodes delim-stack ref-proc macro-ctx)
   (let* ((next-ch-text (text-advance text 1))
          (next-ch (and (not (text-end? next-ch-text)) (text-char next-ch-text))))
     (cond ((eq? next-ch #\newline)
-           (parse-char (text-advance-skip (text-advance next-ch-text 1) #\space)
+           (parse-loop (text-advance-skip (text-advance next-ch-text 1) #\space)
                        (cons (make-hardbreak-node) nodes)
-                       delim-stack ref-proc))
+                       delim-stack ref-proc macro-ctx))
           ((and next-ch (ascii-punctuation-characters? next-ch))
-           (parse-char (text-advance next-ch-text 1)
+           (parse-loop (text-advance next-ch-text 1)
                        (cons (make-text-node (string next-ch)) nodes)
-                       delim-stack ref-proc))
-          (else (parse-char next-ch-text (cons (make-text-node "\\") nodes)
-                            delim-stack ref-proc)))))
+                       delim-stack ref-proc macro-ctx))
+          (else (parse-loop next-ch-text (cons (make-text-node "\\") nodes)
+                            delim-stack ref-proc macro-ctx)))))
 
 (define (build-org-link text)
   (define image-suffixes
@@ -300,29 +306,78 @@
                                                    image-suffixes))))))
                   (else (loop (end-ticks? (text-move text (match:end end-ticks 0)))))))))))
 
-(define (parse-org-link text nodes delim-stack ref-proc)
+(define (parse-org-link text nodes delim-stack ref-proc macro-ctx)
   (let-values (((pos node) (build-org-link text)))
-    (parse-char (text-move text pos) (cons node nodes)
-                delim-stack ref-proc)))
+    (parse-loop (text-move text pos) (cons node nodes)
+                delim-stack ref-proc macro-ctx)))
 
-(define (parse-entity-numeric text nodes delim-stack ref-proc)
+(define (parse-entity-numeric text nodes delim-stack ref-proc macro-ctx)
   (let ((entity-match (entity-or-numeric? text)))
     (if entity-match
         (let ((str (entity->string (match:substring entity-match 1))))
           (if str
-              (parse-char (text-move text (match:end entity-match 0))
+              (parse-loop (text-move text (match:end entity-match 0))
                           (cons (make-text-node str) nodes)
-                          delim-stack ref-proc)
-              (parse-char (text-advance text 1) (cons (make-text-node "&") nodes)
-                          delim-stack ref-proc)))
-        (parse-char (text-advance text 1) (cons (make-text-node "&") nodes)
-                    delim-stack ref-proc))))
+                          delim-stack ref-proc macro-ctx)
+              (parse-loop (text-advance text 1) (cons (make-text-node "&") nodes)
+                          delim-stack ref-proc macro-ctx)))
+        (parse-loop (text-advance text 1) (cons (make-text-node "&") nodes)
+                    delim-stack ref-proc macro-ctx))))
 
-(define (parse-normal-text text nodes delim-stack ref-proc)
+(define re-snippet-backend (make-regexp "^[-A-Za-z0-9]+"))
+
+(define (scan-snippet-value val value-start)
+  (let scan ((i value-start)
+             (parts '())
+             (chunk-start value-start))
+    (cond ((>= i (string-length val)) (values #f #f))
+          ((and (char=? (string-ref val i) #\\)
+                (< (+ i 1) (string-length val))
+                (char=? (string-ref val (+ i 1)) #\@))
+           ;; `\@' stands for a literal `@' inside the value
+           (scan (+ i 2)
+                 (cons "@" (cons (substring val chunk-start i) parts))
+                 (+ i 2)))
+          ((and (char=? (string-ref val i) #\@)
+                (< (+ i 1) (string-length val))
+                (char=? (string-ref val (+ i 1)) #\@))
+           ;; unescaped `@@' closes the snippet
+           (values i
+                   (apply string-append
+                          (reverse (cons (substring val chunk-start i)
+                                         parts)))))
+          (else (scan (+ i 1) parts chunk-start)))))
+
+(define (parse-snippet text)
+  (let* ((val (text-value text))
+         (pos (text-position text))
+         (len (string-length val))
+         ;; the snippet opener is `@@'; a lone `@' is literal text
+         (double-@? (and (< (+ pos 1) len)
+                         (char=? (string-ref val (+ pos 1)) #\@)))
+         (backend-pos (+ pos 2))
+         (backend-match (and double-@?
+                             (< backend-pos len)
+                             (regexp-exec re-snippet-backend val backend-pos))))
+    (if (not backend-match)
+        (values (+ pos 1) (make-text-node "@"))
+        (let* ((backend (match:substring backend-match 0))
+               (colon-pos (match:end backend-match 0)))
+          (if (and (< colon-pos len)
+                   (char=? (string-ref val colon-pos) #\:))
+              (let-values (((end value)
+                            (scan-snippet-value val (+ colon-pos 1))))
+                (if end
+                    (values (+ end 2)
+                            (make-export-snippet-node backend value))
+                    (values (+ pos 1) (make-text-node "@"))))
+              (values (+ pos 1) (make-text-node "@")))))))
+
+(define (parse-normal-text text nodes delim-stack ref-proc macro-ctx)
   (let ((normal-text (normal-text? text)))
-    (parse-char (text-move text (match:end normal-text 0))
+    (parse-loop (text-move text (match:end normal-text 0))
                 (cons (make-text-node (match:substring normal-text 0)) nodes)
-                delim-stack ref-proc)))
+                delim-stack ref-proc macro-ctx)))
 
 (define (pop-remaining-delim nodes delim-stack)
   (if (delim-stack-empty? delim-stack)
@@ -389,26 +444,65 @@
                                 (loop post-char-pos)))
                           (loop (or this-end (string-length val))))))))))))))
 
-(define (parse-char text nodes delim-stack ref-proc)
+(define (parse-macro-fragment fragment pre-char ref-proc macro-ctx)
+  (parse-loop (make-text (string-append (string pre-char) fragment) 1)
+              '()
+              (make-empty-delim-stack)
+              ref-proc
+              macro-ctx))
+
+(define (parse-macro-branch text nodes delim-stack ref-proc macro-ctx)
+  (let-values (((name args end) (parse-macro-call (text-value text)
+                                                  (text-position text))))
+    (if (not name)
+        (parse-loop (text-advance text 1) (cons (make-text-node "{") nodes)
+                    delim-stack ref-proc macro-ctx)
+        (let ((template (macro-lookup macro-ctx name)))
+          (cond ((not template)
+                 (error "Undefined Org macro" name))
+                (else
+                 (let* ((frag-ctx (macro-ctx-push macro-ctx name args))
+                        (fragment (expand-template template args))
+                        (pre-char (if (zero? (text-position text))
+                                      #\space
+                                      (string-ref (text-value text)
+                                                  (- (text-position text) 1))))
+                        (frag-nodes (parse-macro-fragment fragment pre-char
+                                                          ref-proc frag-ctx)))
+                   (parse-loop (text-move text end)
+                               (append frag-nodes nodes)
+                               delim-stack ref-proc macro-ctx))))))))
+
+(define (parse-char text nodes delim-stack ref-proc macro-ctx)
+  (let ((nodes (parse-loop text nodes delim-stack ref-proc macro-ctx)))
+    (pop-remaining-delim nodes delim-stack)))
+
+(define (parse-loop text nodes delim-stack ref-proc macro-ctx)
   (if (text-end? text)
-      (pop-remaining-delim nodes delim-stack)
+      nodes
       (let ((current-ch (text-char text)))
         (case current-ch
-          ((#\newline) (parse-newline text nodes delim-stack ref-proc))
-          ((#\\) (parse-backslash text nodes delim-stack ref-proc))
+          ((#\newline) (parse-newline text nodes delim-stack ref-proc macro-ctx))
+          ((#\\) (parse-backslash text nodes delim-stack ref-proc macro-ctx))
           ((#\= #\* #\~ #\_ #\+ #\/)
            (let-values (((pos node) (parse-symmetric-span text)))
              (if pos
-                 (parse-char (text-move text pos) (cons node nodes)
-                             delim-stack ref-proc)
-                 (parse-char (text-advance text 1) (cons (make-text-node (string current-ch)) nodes)
-                             delim-stack ref-proc))))
-          ((#\[) (parse-org-link text nodes delim-stack ref-proc))
-          ((#\&) (parse-entity-numeric text nodes delim-stack ref-proc))
-          (else (parse-normal-text text nodes delim-stack ref-proc))))))
+                 (parse-loop (text-move text pos) (cons node nodes)
+                             delim-stack ref-proc macro-ctx)
+                 (parse-loop (text-advance text 1) (cons (make-text-node (string current-ch)) nodes)
+                             delim-stack ref-proc macro-ctx))))
+          ((#\{) (parse-macro-branch text nodes delim-stack ref-proc macro-ctx))
+          ((#\[) (parse-org-link text nodes delim-stack ref-proc macro-ctx))
+          ((#\&) (parse-entity-numeric text nodes delim-stack ref-proc macro-ctx))
+          ((#\@)
+           (let-values (((pos node) (parse-snippet text)))
+             (parse-loop (text-move text pos) (cons node nodes)
+                         delim-stack ref-proc macro-ctx)))
+          (else (parse-normal-text text nodes delim-stack ref-proc macro-ctx))))))
 
-(define (parse-inline node ref-proc)
+(define (parse-inline node ref-proc macro-ctx)
   (let ((text (last-child (last-child node))))
     (make-node (node-type node) (node-data node) (parse-char (make-text text 0) '()
                                                              (make-empty-delim-stack)
-                                                             ref-proc))))
+                                                             ref-proc
+                                                             macro-ctx))))

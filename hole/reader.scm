@@ -15,7 +15,8 @@
   #:use-module (hole sxml)
   #:export (hole/org->sxml
             fox-commonmark-reader
-            fox-org-mode-reader))
+            fox-org-mode-reader
+            make-org-reader))
 
 (define* (hole/commonmark->sxml #:optional (string-or-port (current-input-port)))
   (let ((port (if (string? string-or-port)
@@ -31,11 +32,13 @@
                      (values (read-metadata-headers port)
                              (hole/commonmark->sxml port)))))))
 
-(define* (hole/org->sxml #:optional (string-or-port (current-input-port)))
+(define* (hole/org->sxml #:optional (string-or-port (current-input-port))
+                                   #:key (macros '()))
   (let ((port (if (string? string-or-port)
                   (open-input-string string-or-port)
                   string-or-port)))
-    (hole/document->sxml (org-mode/parse-inlines (org-mode/parse-blocks port)))))
+    (hole/document->sxml (org-mode/parse-inlines (org-mode/parse-blocks port)
+                                                 #:macro-table macros))))
 
 (define %org-metadata-parsers
   (make-hash-table))
@@ -87,3 +90,15 @@
                    (lambda (port)
                      (values (org/read-metadata-headers port)
                              (hole/org->sxml port)))))))
+
+;; Build an Org reader whose posts expand the site-level macro table
+;; MACROS (`((name . "template") ...)').  The table is captured in the
+;; reader's lexical closure, so it travels with the reader itself: no
+;; site object, global parameter, or post metadata is involved.
+(define* (make-org-reader #:key (macros '()))
+  (make-reader (make-file-extension-matcher "org")
+               (lambda (file)
+                 (call-with-input-file file
+                   (lambda (port)
+                     (values (org/read-metadata-headers port)
+                             (hole/org->sxml port #:macros macros)))))))
