@@ -19,10 +19,12 @@
             make-org-reader))
 
 (define* (hole/commonmark->sxml #:optional (string-or-port (current-input-port)))
-  (let ((port (if (string? string-or-port)
-                  (open-input-string string-or-port)
-                  string-or-port)))
-    (hole/document->sxml (parse-inlines (commonmark/parse-blocks port)))))
+  (let* ((port (if (string? string-or-port)
+                   (open-input-string string-or-port)
+                   string-or-port))
+         (block-document (commonmark/parse-blocks port))
+         (inline-document (parse-inlines block-document)))
+    (hole/document->sxml inline-document)))
 
 (define fox-commonmark-reader
   (make-reader (make-file-extension-matcher "md")
@@ -34,11 +36,13 @@
 
 (define* (hole/org->sxml #:optional (string-or-port (current-input-port))
                                    #:key (macros '()))
-  (let ((port (if (string? string-or-port)
-                  (open-input-string string-or-port)
-                  string-or-port)))
-    (hole/document->sxml (org-mode/parse-inlines (org-mode/parse-blocks port)
-                                                 #:macro-table macros))))
+  (let* ((port (if (string? string-or-port)
+                   (open-input-string string-or-port)
+                   string-or-port))
+         (block-document (org-mode/parse-blocks port))
+         (inline-document (org-mode/parse-inlines block-document
+                                                  #:macro-table macros)))
+    (hole/document->sxml inline-document)))
 
 (define %org-metadata-parsers
   (make-hash-table))

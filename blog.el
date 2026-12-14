@@ -32,6 +32,91 @@
       (projectile-project-root)))
   "The root directory of blog.")
 
+(defgroup blog nil
+  "Tools for the SouthFox blog."
+  :group 'applications)
+
+(defcustom blog-haunt-config-file "haunt.scm"
+  "Haunt configuration file, relative to `blog-root'."
+  :type 'string
+  :group 'blog)
+
+(defcustom blog-org-posts-directory "posts"
+  "Org posts directory, relative to `blog-root'."
+  :type 'string
+  :group 'blog)
+
+(defvar blog--haunt-macros-cache nil
+  "Alist mapping Haunt configuration file names to their macros.")
+
+(defun blog--macro-key-p (obj)
+  "Return non-nil when OBJ names the macros keyword.
+Both the Scheme keyword form `#:macros' (read as an uninterned
+symbol named \"macros\") and the plain `:macros' form are accepted,
+since the two are indistinguishable by `eq'."
+  (and (symbolp obj)
+       (member (symbol-name obj) '("macros" ":macros"))))
+
+(defun blog--read-haunt-macros (file)
+  "Read the `#:macros' alist from the last form in FILE."
+  (with-temp-buffer
+    (scheme-mode)
+    (insert-file-contents file)
+    (goto-char (point-max))
+    (forward-comment (- (point)))
+    (backward-sexp)
+    (let ((form (read (current-buffer)))
+          value)
+      (cl-loop for (key val) on (cdr form) by #'cddr
+               when (blog--macro-key-p key)
+               do (setq value (cadr val)))
+      (mapcar (lambda (entry)
+                (cons (downcase (format "%s" (car entry)))
+                      (cdr entry)))
+              value))))
+
+(defun blog--read-cached-haunt-macros (file)
+  "Return FILE's macros from the cache.
+Use `blog-init' after changing the configuration to rebuild the cache."
+  (let ((cached (assoc file blog--haunt-macros-cache)))
+    (if cached
+        (cdr cached)
+      (setf (alist-get file blog--haunt-macros-cache nil nil #'equal)
+            (blog--read-haunt-macros file)))))
+
+;;;###autoload
+(defun blog-init ()
+  "Reload `blog.el' and rebuild the Haunt macro cache."
+  (interactive)
+  (let ((file (or (locate-library "blog")
+                  (expand-file-name "blog.el" blog-root))))
+    (unless (file-readable-p file)
+      (user-error "Cannot read %s" file))
+    (load-file file))
+  (setq blog--haunt-macros-cache nil)
+  (let ((file (expand-file-name blog-haunt-config-file blog-root)))
+    (blog--read-cached-haunt-macros file)
+    (message "Blog initialized; macros reloaded from %s" file)))
+
+(defun blog-setup-org-macros ()
+  "Install this blog's Haunt macros locally in an Org post buffer.
+The global value of `org-export-global-macros' and Org buffers outside
+this blog's posts directory are left unchanged."
+  (when-let* ((file buffer-file-name)
+              ((derived-mode-p 'org-mode))
+              ((string-equal (downcase (or (file-name-extension file) ""))
+                             "org"))
+              (root (bound-and-true-p blog-root))
+              (root (file-truename root))
+              (posts (expand-file-name
+                      (file-name-as-directory blog-org-posts-directory)
+                      root))
+              ((file-in-directory-p file posts))
+              (haunt (expand-file-name blog-haunt-config-file root))
+              ((file-readable-p haunt)))
+    (setq-local org-export-global-macros
+                (copy-tree (blog--read-cached-haunt-macros haunt)))))
+
 (defun blog-set-keyword (key value)
   "Set post keyword with give KEY and VALUE."
   (save-excursion

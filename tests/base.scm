@@ -2,7 +2,8 @@
   #:use-module (hole reader)
   #:use-module (hole sxml)
   #:use-module ((hole html) #:select (sxml->html-string))
-  #:use-module (srfi srfi-64))
+  #:use-module (srfi srfi-64)
+  #:use-module (ice-9 regex))
 
 
 ;;;
@@ -317,6 +318,53 @@
 (test-equal
     (sxml->html-string (hole/org->sxml "- item {{{a}}}" #:macros '((a . "X"))))
   "<ul><li>item X</li></ul>")
+
+(test-equal "emphasis markers fall back to literal text"
+  (map (lambda (marker)
+         (sxml->html-string
+          (hole/org->sxml (string-append "a " marker " b"))))
+       '("*" "/" "=" "~" "_" "+"))
+  (list "<p>a * b</p>"
+        "<p>a / b</p>"
+        "<p>a = b</p>"
+        "<p>a ~ b</p>"
+        "<p>a _ b</p>"
+        "<p>a + b</p>"))
+(test-equal "lone bracket, entity, at-sign, brace fall back literally"
+  (list (sxml->html-string (hole/org->sxml "a [ b"))
+        (sxml->html-string (hole/org->sxml "a & b"))
+        (sxml->html-string (hole/org->sxml "&nope;"))
+        (sxml->html-string (hole/org->sxml "a @ b"))
+        (sxml->html-string (hole/org->sxml "a { b")))
+  (list "<p>a [ b</p>"
+        "<p>a &amp; b</p>"
+        "<p>&amp;nope;</p>"
+        "<p>a @ b</p>"
+        "<p>a { b</p>"))
+(test-equal "unclosed link falls back literally"
+  (sxml->html-string (hole/org->sxml "x [[foo"))
+  "<p>x [[foo</p>")
+(test-equal "numeric entity still renders"
+  (sxml->html-string (hole/org->sxml "&#65; ok"))
+  "<p>A ok</p>")
+(test-equal "backslash before a non-punctuation char stays literal"
+  (sxml->html-string (hole/org->sxml "a \\ z"))
+  "<p>a \\ z</p>")
+
+(test-equal "src block keeps markup literal"
+  (hole/org->sxml "#+begin_src scheme\n(a *b*) {{{x}}} @@html:y@@\n#+end_src")
+  '((pre (code (@ (class "language-scheme"))
+               "(a *b*) {{{x}}} @@html:y@@"))))
+(test-equal "snippet value keeps macro references literal"
+  (hole/org->sxml "@@html:<b>{{{x}}}</b>@@")
+  '((p (raw "<b>{{{x}}}</b>"))))
+(test-equal "verse keeps markup literal"
+  (hole/org->sxml "#+begin_verse\n*v* {{{x}}}\n#+end_verse")
+  '((p (@ (class "verse")) "*v* {{{x}}}")))
+
+(test-equal "macro output at line start opens emphasis"
+  (sxml->html-string (hole/org->sxml "{{{b}}} x" #:macros '((b . "*bold*"))))
+  "<p><strong>bold</strong> x</p>")
 
 
 (test-end "sxml-test")

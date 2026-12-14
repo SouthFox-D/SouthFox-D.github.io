@@ -194,10 +194,11 @@
               ,handler-expr))))))))
 
 ;; Port -> Document
-;; parses commonmark by blocks and creates a document containing blocks
-;; !!!
+;; Parse Org source one line at a time, routing each line to the current
+;; open block or using it to open a new one.  Inline text is parsed later
+;; by `org-mode/parse-inlines'.
 (define (org-mode/parse-blocks port)
-  "Parses CommonMark blocks from PORT returning a CommonMark Document tree"
+  "Parses Org blocks from PORT returning an Org Document tree"
   (let loop ((root (make-document-node))
              (line (read-line-without-nul port)))
     (if (eof-object? line)
