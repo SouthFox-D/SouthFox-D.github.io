@@ -32,6 +32,9 @@
 (define re-start-org-footnotes-link (make-regexp "^\\[fn\\:+"))
 (define re-end-org-footnotes-link (make-regexp "\\]+"))
 
+(define image-suffixes
+  '("png" "jpeg" "jpg" "gif" "svg" "webp"))
+
 (define dispatch-chars
   (list #\= #\* #\_ #\\ #\newline #\[ #\& #\/ #\+ #\@ #\{ #\~))
 
@@ -103,26 +106,29 @@
       (let ((text (last-child (last-child node))))
         (make-node (node-type node) (node-data node)
                    (scan-top scan (make-text text 0)))))
+    (define (parse-attr node)
+      (let* ((inner (last-child node))
+             (caption (assoc-ref (node-data node) 'caption-text))
+             ;; caption text gets its own inline pass; the caption
+             ;; SXML is stored as data (`caption-text'), not a child
+             (parsed-caption (and caption
+                                  (parse-inline
+                                   (make-paragraph-node caption)))))
+        (make-node (node-type inner)
+                   (append (node-data inner)
+                           (if parsed-caption
+                               (assoc-set! (node-data node)
+                                           'caption-text parsed-caption)
+                               (node-data node)))
+                   (list (last-child inner)))))
     (define (parse-inner node)
       (cond ((not (node? node)) node)
             ((or (paragraph-node? node) (heading-node? node))
              (parse-inline node))
             ((attr-node? node)
-             (let* ((attr-node (parse-inline node))
-                    (caption-attr (assoc-ref (node-data attr-node) 'caption-text)))
-               (if caption-attr
-                   (make-node (node-type (last-child attr-node))
-                              (append (node-data (last-child attr-node))
-                                      (assoc-set!
-                                       (node-data attr-node)
-                                       'caption-text
-                                       (parse-inline
-                                        (make-paragraph-node caption-attr))))
-                              (list (last-child (last-child attr-node))))
-                   (make-node (node-type (last-child attr-node))
-                              (append (node-data (last-child attr-node))
-                                      (node-data attr-node))
-                              (list (last-child (last-child attr-node)))))))
+             ;; run the inline pass on the block node under the attr
+             ;; node too, then rebuild the whole attr/caption sandwich
+             (parse-attr (parse-inline node)))
             (else (make-node (node-type node) (node-data node) (map parse-inner (node-children node))))))
     (parse-inner node)))
 
@@ -223,61 +229,61 @@
   scan)
 
 (define (parse-org-link text)
-  (define image-suffixes
-    '("png" "jpeg" "jpg" "gif" "svg" "webp"))
-  (let ((start-ticks (start-org-link? text)))
-    (if (not start-ticks)
-        (let ((start-footnotes-ticks (start-org-footnodes-link? text)))
-          (if (not start-footnotes-ticks)
-              (values (+ 1 (text-position text)) (make-text-node "["))
-              (begin
-                (let loop ((end-footnotes-ticks (end-org-footnodes-link? (text-move text (match:end start-footnotes-ticks 0)))))
-                  (cond ((not end-footnotes-ticks)
-                         (values (match:end start-footnotes-ticks 0)
-                                 (make-text-node (match:substring start-footnotes-ticks 0))))
-                        (else
-                         (let* ((link-content (text-substring
-                                               text
-                                               (match:end start-footnotes-ticks 0)
-                                               (match:start end-footnotes-ticks 0)))
-                                (definition? (= 0 (text-position text))))
-                           (values (match:end end-footnotes-ticks 0)
-                                   (make-link-node
-                                    (list (make-text-node link-content))
-                                    (if definition?
-                                        (string-append "#" link-content "r")
-                                        (string-append "#" link-content))
-                                    #f
-                                    #:id (if definition?
-                                             link-content
-                                             (string-append link-content "r"))
-                                    #:is-sup? #t
-                                    #:footnote-definition? definition?)))))))))
-        (begin
-          (let loop ((end-ticks (end-org-link? (text-move text (match:end start-ticks 0)))))
-            (cond ((not end-ticks)
-                   (values (match:end start-ticks 0)
-                           (make-text-node (match:substring start-ticks 0))))
-                  ((= (match-length start-ticks) (match-length end-ticks))
-                   (let* ((link-content (text-substring text (match:end start-ticks 0)
-                                                        (match:start end-ticks 0)))
-                          (link-match (regexp-exec re-org-link-split link-content 0)))
-                     (if link-match
-                         (values (match:end end-ticks 0)
-                                 (make-link-node
-                                  (list (make-text-node (match:substring link-match 2)))
-                                  (match:substring link-match 1) #t
-                                  #:is-image? (any (lambda (suffix)
-                                                     (string-suffix? suffix (match:substring link-match 1)))
-                                                      image-suffixes)))
-                         (values (match:end end-ticks 0)
-                                 (make-link-node
-                                  (list (make-text-node link-content))
-                                  link-content #f
-                                  #:is-image? (any (lambda (suffix)
-                                                     (string-suffix? suffix link-content))
-                                                   image-suffixes))))))
-                  (else (loop (end-ticks? (text-move text (match:end end-ticks 0)))))))))))
+  (let ((opener (start-org-link? text)))
+    (if (not opener)
+        (parse-org-footnote-link text)
+        (let loop ((closer (end-org-link? (text-move text (match:end opener 0)))))
+          (cond ((not closer)
+                 (values (match:end opener 0)
+                         (make-text-node (match:substring opener 0))))
+                ((= (match-length opener) (match-length closer))
+                 (parse-org-link-body text (match:end opener 0) (match:start closer) (match:end closer)))
+                (else (loop (end-ticks? (text-move text (match:end closer 0))))))))))
+
+(define (parse-org-link-body text body-start body-end closer-end)
+  (let* ((link-content (text-substring text body-start body-end))
+         (link-match (regexp-exec re-org-link-split link-content 0))
+         (image? (lambda (dest)
+                   (any (lambda (suffix) (string-suffix? suffix dest))
+                        image-suffixes))))
+    (if link-match
+        (values closer-end
+                (make-link-node
+                 (list (make-text-node (match:substring link-match 2)))
+                 (match:substring link-match 1) #t
+                 #:is-image? (image? (match:substring link-match 1))))
+        (values closer-end
+                (make-link-node
+                 (list (make-text-node link-content))
+                 link-content #f
+                 #:is-image? (image? link-content))))))
+
+(define (parse-org-footnote-link text)
+  (let ((opener (start-org-footnodes-link? text)))
+    (if (not opener)
+        (values (+ 1 (text-position text)) (make-text-node "["))
+        (let ((closer (end-org-footnodes-link?
+                       (text-move text (match:end opener 0)))))
+          (if (not closer)
+              (values (match:end opener 0)
+                      (make-text-node (match:substring opener 0)))
+              (let* ((link-content (text-substring
+                                    text
+                                    (match:end opener 0)
+                                    (match:start closer)))
+                     (definition? (= 0 (text-position text))))
+                (values (match:end closer 0)
+                        (make-link-node
+                         (list (make-text-node link-content))
+                         (if definition?
+                             (string-append "#" link-content "r")
+                             (string-append "#" link-content))
+                         #f
+                         #:id (if definition?
+                                  link-content
+                                  (string-append link-content "r"))
+                         #:is-sup? #t
+                         #:footnote-definition? definition?))))))))
 
 (define (parse-entity text)
   (let ((entity-match (entity-or-numeric? text)))
