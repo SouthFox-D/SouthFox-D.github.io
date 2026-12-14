@@ -45,23 +45,13 @@
     (hole/document->sxml inline-document)))
 
 (define %org-metadata-parsers
-  (make-hash-table))
-
-(define (org-metadata-parser key)
-  (or (hash-ref %org-metadata-parsers key) identity))
-
-(define (org-register-metadata-parser! name parser)
-  (hash-set! %org-metadata-parsers name parser))
+  `((tags . ,(lambda (str)
+               (map string-trim-both (string-split str #\:))))
+    (date . ,string->date*)))
 
 (define (parse-metadata key value)
-  ((org-metadata-parser key) value))
-
-(org-register-metadata-parser!
- 'tags
- (lambda (str)
-   (map string-trim-both (string-split str #\:))))
-
-(org-register-metadata-parser! 'date string->date*)
+  (let ((parser (assq key %org-metadata-parsers)))
+    (if parser ((cdr parser) value) value)))
 
 (define (org/read-metadata-headers port)
   (let loop ((metadata '())
@@ -87,7 +77,7 @@
                  #t))
           (_ (error "something wrong"))))))))
 
-(define fox-org-mode-reader
+(define %default-org-reader
   (make-reader (make-file-extension-matcher "org")
                (lambda (file)
                  (call-with-input-file file
@@ -95,14 +85,14 @@
                      (values (org/read-metadata-headers port)
                              (hole/org->sxml port)))))))
 
-;; Build an Org reader whose posts expand the site-level macro table
-;; MACROS (`((name . "template") ...)').  The table is captured in the
-;; reader's lexical closure, so it travels with the reader itself: no
-;; site object, global parameter, or post metadata is involved.
+(define fox-org-mode-reader %default-org-reader)
+
 (define* (make-org-reader #:key (macros '()))
-  (make-reader (make-file-extension-matcher "org")
-               (lambda (file)
-                 (call-with-input-file file
-                   (lambda (port)
-                     (values (org/read-metadata-headers port)
-                             (hole/org->sxml port #:macros macros)))))))
+  (if (null? macros)
+      %default-org-reader
+      (make-reader (make-file-extension-matcher "org")
+                   (lambda (file)
+                     (call-with-input-file file
+                       (lambda (port)
+                         (values (org/read-metadata-headers port)
+                                 (hole/org->sxml port #:macros macros))))))))
