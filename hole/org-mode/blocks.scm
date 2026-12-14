@@ -22,7 +22,6 @@
   #:use-module (ice-9 regex)
   #:use-module (commonmark utils)
   #:use-module (commonmark common)
-  #:use-module (hole sxml)
   #:export (org-mode/parse-blocks))
 
 
@@ -158,6 +157,7 @@
                                    (denote (lookup-keyword opts-datum '#:end-interceptor #f))))
               (capture-data (lookup-keyword opts-datum '#:capture-data '()))
               (node-maker (symbol-append 'make- node-type '-node))
+              (node-pred (symbol-append node-type '-node?))
               (start-key (symbol-append node-type '-start))
               (data-expr
                (cons 'list
@@ -178,20 +178,25 @@
                      (else (error "unknown content type" content)))))
          (datum->syntax
           #'name
-          `(let* ((re (make-regexp
-                       ,(string-append "^ {0,3}(#\\+begin_" keyword ")" begin-capture "$")
-                       regexp/icase))
-                  (end-re (make-regexp
-                           ,(string-append "^ {0,3}(#\\+end_" keyword ")$")
-                           regexp/icase))
-                  (end? (lambda (l) (regexp-exec end-re l))))
-             (register-structure-block!
-              ',node-type
-              (lambda (l) (regexp-exec re l))
-              end?
-              (lambda (match)
-                (,node-maker ,data-expr))
-              ,handler-expr))))))))
+          `(begin
+             (define (,node-maker data)
+               (make-node ',node-type data '()))
+             (define (,node-pred node)
+               (and (node? node) (eq? (node-type node) ',node-type)))
+             (let* ((re (make-regexp
+                         ,(string-append "^ {0,3}(#\\+begin_" keyword ")" begin-capture "$")
+                         regexp/icase))
+                    (end-re (make-regexp
+                             ,(string-append "^ {0,3}(#\\+end_" keyword ")$")
+                             regexp/icase))
+                    (end? (lambda (l) (regexp-exec end-re l))))
+               (register-structure-block!
+                ',node-type
+                (lambda (l) (regexp-exec re l))
+                end?
+                (lambda (match)
+                  (,node-maker ,data-expr))
+                ,handler-expr)))))))))
 
 ;; Port -> Document
 ;; Parse Org source one line at a time, routing each line to the current

@@ -35,20 +35,8 @@
             thematic-break-node?
             make-paragraph-node
             paragraph-node?
-            make-block-quote-node
-            block-quote-node?
             make-code-block-node
             code-block-node?
-            make-src-node
-            src-node?
-            make-pre-node
-            pre-node?
-            make-verse-node
-            verse-node?
-            make-details-node
-            details-node?
-            make-summary-node
-            summary-node?
             make-attr-node
             attr-node?
             make-caption-node
@@ -179,17 +167,6 @@
 (define (paragraph-node? n)
   (node-type? n 'paragraph))
 
-;; Block quote node
-;; A block quote node represents a block quote in a commonmark document
-;; which contains other nodes as children
-;; Node -> Node
-(define (make-block-quote-node data)
-  (make-node 'block-quote data '()))
-
-;; Node -> Boolean
-(define (block-quote-node? n)
-  (node-type? n 'block-quote))
-
 ;; Code block node
 ;; represents a code block which contains string as children
 ;; String -> Node
@@ -199,43 +176,6 @@
 ;; Node -> Boolean
 (define (code-block-node? n)
   (node-type? n 'code-block))
-
-;; Src code node
-;; represents a #+begin_src block which contains an info-string
-;; (language name) and raw code as a single joined text child
-;; Data -> Node
-(define (make-src-node data)
-  (make-node 'src data '()))
-
-;; Node -> Boolean
-(define (src-node? n)
-  (node-type? n 'src))
-
-(define (make-pre-node data)
-  (make-node 'pre data '()))
-
-;; Node -> Boolean
-(define (pre-node? n)
-  (node-type? n 'pre))
-
-(define (make-verse-node data)
-  (make-node 'verse data '()))
-
-;; Node -> Boolean
-(define (verse-node? n)
-  (node-type? n 'verse))
-
-(define (make-details-node data)
-  (make-node 'details data '()))
-
-(define (details-node? n)
-  (node-type? n 'details))
-
-(define (make-summary-node data)
-  (make-node 'summary data '()))
-
-(define (summary-node? n)
-  (node-type? n 'summary))
 
 (define (make-attr-node data)
   (make-node 'attr data '()))
